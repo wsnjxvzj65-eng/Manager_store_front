@@ -368,6 +368,16 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 
 <div id="toast"></div>
 
+<style>
+body[data-role=seller] :is(#qrbtn,#bload,#bgo),body[data-role=accountant] :is(#qrbtn,#bload,#bgo,#save,#del,#xadd){display:none!important}
+body[data-role=seller] .setrow:has(#qrbtn),body[data-role=accountant] .setrow:has(#qrbtn){display:none}
+#staff .sr{padding:12px 0;border-top:1px solid var(--panel2)}
+#staff :is(input,select){font:inherit;font-size:16px;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:12px;border:1px solid var(--panel2);background:var(--panel);color:var(--tx)}
+#bye{position:fixed;inset:0;z-index:60;background:var(--panel);color:var(--tx);padding:calc(env(safe-area-inset-top,0px) + 48px) 24px 24px;white-space:pre-line;overflow:auto}
+#stonce{user-select:text;-webkit-user-select:text;white-space:pre-wrap;word-break:break-all}
+#transfer{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:50;background:var(--panel);color:var(--tx);border:2px solid var(--tx);border-radius:20px;padding:16px}
+</style>
+<div id="transfer" hidden></div>
 <script>
 /* ---------- Telegram и хранилище ----------
    Данные лежат в облачном хранилище Telegram (CloudStorage), оно личное для каждого пользователя.
@@ -457,30 +467,42 @@ function chunk(rows){
 }
 const fileOf = k => k.startsWith('m_') ? 'revenue.json' : k.startsWith('w_') ? 'stock.json' : /^e(_|k_|lists$)/.test(k) ? 'expenses.json' : 'settings.json';
 function versioned(call){   // call(path, method, body) → ответ сервера; ошибка с .status
-  const base = {}, st = {stale:false, wait:3000, checking:0, onCheck:()=>{}};
+  const base = {}, st = {stale:false, wait:3000, checking:0, onCheck:()=>{}, before:()=>Promise.resolve(), clock:()=>undefined, ttl:15, active:0};   // clock: время сервера, сек
   st.check = d => { st.checking += d; st.onCheck(); };
   const readFile = f => call('/data/file/'+f, 'GET');
-  /* Ответ на запись потерялся: дошла ли она, неизвестно. Ждём связь, перечитываем файл и накладываем изменение заново:
-     записанное узнаётся по значению и id (повтора нет), не дошедшее дописывается один раз (старый запрос отсекает версия файла). */
+  /* Ответ на запись потерялся: дошла ли она, неизвестно. Ждём связь и только ПРОВЕРЯЕМ файл: повторно ничего не отправляем. */
+  const diff = (want, have) => Object.entries(want).filter(([k,v]) => (v===null ? undefined : v)!==have[k]);
+  const final = (msg, more) => Object.assign(new Error(msg), {final:true}, more);
   async function tx(file, build){
-    let sent = false, checking = false;
+    let sent = null, checking = false; st.active++;   // sent: что и поверх какой версии отправили
     try{
       for(let i=0; i<5; ){
         try{
-          const snap = await readFile(file), items = {};
-          for(const [k,v] of Object.entries(build(snap.items, snap.ver))) if((v===null ? undefined : v)!==snap.items[k]) items[k] = v;
+          await st.before();   // сервер не ответил за 5 секунд: ничего не отправляем
+          const snap = await readFile(file);
+          if(sent){
+            if(!diff(sent.items, snap.items).length) return;
+            if(snap.ver===sent.ver && sent.until!==undefined && st.clock()<=sent.until){ await new Promise(ok => setTimeout(ok, st.wait)); continue; }   // срок не вышел: запрос ещё может дойти
+            if(snap.ver===sent.ver) throw final('Связь прервалась, не сохранено. Введите ещё раз', {net:true});
+            let left; try{ left = diff(build(snap.items, snap.ver), snap.items); }catch(e){}   // после нас писали ещё: ищем нашу запись по id
+            if(left && !left.length) return;
+            throw final('Не удалось подтвердить запись. Проверьте значение', {conflict:true});
+          }
+          const items = Object.fromEntries(diff(build(snap.items, snap.ver), snap.items));
           if(!Object.keys(items).length) return;
-          sent = true;
-          await call('/data/set_many', 'POST', {items, vers:{[file]:snap.ver}}); return;
+          const now = st.clock(), until = now===undefined ? undefined : now + st.ttl;
+          sent = {items, ver:snap.ver, until};
+          await call('/data/set_many', 'POST', {items, vers:{[file]:snap.ver}, until}); return;
         }catch(e){
-          if(e.status===409){ sent = false; i++; continue; }   // кто-то записал раньше: перечитываем и накладываем заново
+          if(e.final) throw e;
+          if(e.status===409){ sent = null; i++; continue; }   // кто-то записал раньше: перечитываем и накладываем заново
           if(!sent || !(e.net || e.status>=500)) throw e;
           if(!checking){ checking = true; st.check(1); }
           await new Promise(ok => setTimeout(ok, st.wait));
         }
       }
       throw Object.assign(new Error('Сервер занят, повторите'), {busy:true});
-    } finally { if(checking) st.check(-1); }
+    } finally { st.active--; if(checking) st.check(-1); }
   }
   const put = async (k, v, abs) => { let m;
     await tx(fileOf(k), items => { m = mergeValue(k, base[k], v, items[k], abs); return {[k]: m===undefined ? null : m}; });
@@ -511,20 +533,23 @@ function rowsChange(items, keyAt, rx, before, after, byId, replay){
    Токен сессии хранится в SecureStorage/CloudStorage. Формат ключей и значений тот же, что в облаке Telegram. */
 const API_BASE = 'https://manager-store-bot-beta2.onrender.com';
 const useApi = !!API_BASE;   // задан сервер = только сервер: вне Telegram тоже не пишем в браузер, а показываем ошибку
+let lastMe = {}, myRole = '', onMe = () => {};
+const seeMe = j => { if(j && 'role' in j){ lastMe = j; myRole = j.role || ''; onMe(j); } return j; };
 let link = 'ok', onLink = () => {};   // ok / off (нет сети) / bad (плохая сеть)
 const setLink = v => { if(link!==v){ link = v; onLink(); } };
 const LINK_MSG = {off:'Нет сети, данные не сохраняются', bad:'Плохая сеть, не сохранено'};
 let apiErr = '';   // причина, если сервер отказал (показывается в предупреждении при сбое загрузки)
 const apiStore = (() => {
-  let token = '', loginP = null;   // пароль приложение не видит; хранится только токен сессии
+  let token = '', loginP = null, out = false;   // пароль приложение не видит; хранится только токен сессии
   const T_READ = 65000, T_WRITE = 25000;   // сервер на бесплатном хостинге просыпается до минуты; запись ждём меньше
   const NEED = 'Нужен вход: получите ключ у администратора и отправьте боту /key.';
-  const MSG = {401:NEED, 403:'Доступ отключён. Обратитесь к администратору.', 502:'Сервер не смог сохранить данные.', 500:'Ошибка сервера.', 503:'Сервер не настроен.'};
+  const MSG = {401:NEED, 403:'Доступ отключён. Обратитесь к администратору.', 410:'Связь слишком медленная, не сохранено. Введите ещё раз', 502:'Сервер не смог сохранить данные.', 500:'Ошибка сервера.', 503:'Сервер не настроен.'};
   const P = fn => new Promise(ok => { const t = setTimeout(() => ok(null), 5000); try{ fn((e,v) => { clearTimeout(t); ok(e ? null : v); }); }catch(e){ clearTimeout(t); ok(null); } });
   const secure = () => tg && tg.SecureStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('9.0') ? tg.SecureStorage : null;
   const cloudS = () => tg && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null;
   const loadToken = async () => (secure() && await P(cb => secure().getItem('sess', cb))) || (cloudS() && await P(cb => cloudS().getItem('sess', cb))) || '';
   const saveToken = async v => { if(secure() && await P(cb => secure().setItem('sess', v, cb))) return; if(cloudS()) await P(cb => cloudS().setItem('sess', v, cb)); };
+  let clock = null;   // [время сервера, отметка телефона]: часы телефона не нужны
   const revoked = async () => {   // доступ отозван: неотправленное на сервер не уйдёт, стираем
     token = ''; await saveToken('');
     const cs = cloudS(); if(!cs) return;
@@ -535,7 +560,8 @@ const apiStore = (() => {
     let d = ''; try{ const j = await r.json(); d = typeof j.detail==='string' ? j.detail : (j.detail && j.detail.error) || ''; }catch(e){}
     const e = new Error(MSG[r.status] || 'Сервер ответил ошибкой '+r.status); e.status = r.status; e.code = d;
     if(d==='revoked') await revoked();
-    if(r.status===401 || r.status===403) apiErr = e.message;
+    if(d==='forbidden') e.message = 'По вашей должности это действие недоступно.';
+    else if(r.status===401 || r.status===403) apiErr = e.message;
     return e;
   };
   const fetchT = async (path, opt, ms) => {
@@ -547,7 +573,7 @@ const apiStore = (() => {
   const enter = async body => {
     const r = await fetchT('/auth/enter', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({init_data: tg.initData, ...body})}, T_READ);
     if(!r.ok) throw await fail(r);
-    token = (await r.json()).token; apiErr = '';
+    token = seeMe(await r.json()).token; apiErr = '';
   };
   const login = () => loginP || (loginP = (async () => {
     try{
@@ -561,16 +587,24 @@ const apiStore = (() => {
     finally{ loginP = null; }
   })());
   const call = async (path, method, body, ms) => {
+    if(out) throw new Error('Вы вышли из аккаунта');
     if(!token) await login();
     const r = await fetchT(path, {method, headers: {Authorization:'Bearer '+token, ...(body===undefined ? {} : {'Content-Type':'application/json'})}, body: body===undefined ? undefined : JSON.stringify(body)}, ms);
     if(!r.ok) throw await fail(r);
-    return r.json();
+    return seeMe(await r.json());
   };
   if(useApi){ try{ fetch(API_BASE + '/health').catch(()=>{}); }catch(e){} }   // будим сервер, пока приложение открывается
-  const v = versioned((path, method, body) => call(path, method, body, method==='GET' ? T_READ : T_WRITE));
+  const v = versioned((path, method, body) => call(path, method, body, method==='GET' ? 8000 : T_WRITE));   // чтение перед записью долго не ждём
   return Object.assign(v, {
-    call: (path, method) => call(path, method, undefined, T_READ),
-    ping: () => call('/me', 'GET', undefined, 8000),
+    before: () => v.ping(),
+    logout: async () => {   // сначала сервер закрывает вход, потом стираем его на устройстве
+      try{ await call('/auth/logout', 'POST', undefined, T_WRITE); }catch(e){ if(e.status!==401 && e.status!==403) throw e; }
+      out = true; token = '';
+      for(const s of [secure(), cloudS()]) if(s) await P(cb => s.setItem('sess', '', cb));
+    },
+    clock: () => clock ? clock[0] + (performance.now() - clock[1]) / 1000 : undefined,
+    call: (path, method, body) => call(path, method, body, T_READ),
+    ping: () => fetchT('/health', {cache:'no-store'}, 5000).then(async r => { if(!r.ok) throw Object.assign(new Error('Сервер не отвечает.'), {net:true}); try{ const n = (await r.json()).now; if(n) clock = [n, performance.now()]; }catch(e){} }),   // без входа и без Диска
     keys: () => call('/data/keys', 'GET', undefined, T_READ).then(j => { for(const k in v.base) if(!j.keys.includes(k)) delete v.base[k]; return j.keys; }),
     get:  async ks => { const out = {}; for(let i = 0; i < ks.length; i += 200){ const j = await call('/data/get', 'POST', {keys: ks.slice(i, i+200)}, T_READ); for(const k in j.items){ v.base[k] = j.items[k] ?? undefined; out[k] = j.items[k] ?? ''; } } return out; }   // нет ключа = '' (как в облаке Telegram)
   });
@@ -617,7 +651,7 @@ function queued(api, call, cs, show){
       if(!q) return;
       const group = groupOf(q);
       try{ await api.add(fileFor(q.op), items => applyAll(items, group)); }
-      catch(e){ if(!e.conflict && ![400,413,422].includes(e.status)) throw e; bad.add(fileFor(q.op)); stuck = stuck || q; continue; }
+      catch(e){ if(!e.conflict && e.code!=='forbidden' && ![400,413,422].includes(e.status)) throw e; bad.add(fileFor(q.op)); stuck = stuck || q; continue; }
       for(const x of group) for(const k of x.keys) await P(cb => cs.removeItem(k,cb));
       list = list.filter(x => !group.some(y => y.id===x.id)); paint();
     }
@@ -670,7 +704,7 @@ function queued(api, call, cs, show){
     ver: async f => { await flush(); if(list.length) throw new Error('Сначала нужно отправить очередь'); return verO(f); },
     flush, assume: x => { if(!shop && x){ shop = x; if(cs) read().catch(()=>{}); } },   // очередь видна сразу, и без связи
     unread: () => !!cs && !seen,
-    tag: g => { tag = g; }, begin: g => { unfinished.add(g); }, end: g => { unfinished.delete(g); const ops = batches[g]; delete batches[g]; if(list.length) flush(); return ops ? commit(ops) : Promise.resolve(); }, repaint: () => paint(), shopName: () => shop, pending: () => list.length, idle: () => mem.then(() => flushing),
+    tag: g => { tag = g; }, begin: g => { unfinished.add(g); }, end: g => { unfinished.delete(g); const ops = batches[g]; delete batches[g]; if(list.length) flush(); return ops ? commit(ops) : Promise.resolve(); }, repaint: () => paint(), shopName: () => shop, pending: () => list.length, saving: () => saving>0, idle: () => mem.then(() => flushing),
     drop: async () => { const q = stuck; if(!q) return; const group = list.filter(x => x.id===q.id || (q.op.g && x.op.g===q.op.g)); for(const x of group.length ? group : [q]) for(const k of x.keys) await P(cb => cs.removeItem(k,cb)); list = list.filter(x => x.id!==q.id && !group.includes(x)); stuck = null; paint(); await flush(); }
   });
 }
@@ -679,19 +713,51 @@ function showSync(x){
   const el = $('sync'); if(!el) return; el.hidden = false;
   try{ x.n ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation(); }catch(e){}   // пока жёлтый, Telegram переспросит перед закрытием
   const [c,t] = apiStore.checking ? [link==='ok' ? '#eab308' : '#ef4444', 'Проверяем…'] : link!=='ok' ? ['#ef4444', LINK_MSG[link]] : x.n ? ['#eab308', x.old ? 'Досылаем старые записи… ('+x.old+')' : 'Сохраняем… ('+x.n+')'] : x.shop ? ['#22c55e','Данные на диске'] : ['#8b93a3','Нет связи с сервером'];
-  el.innerHTML = '<span style="color:'+c+'">●</span> '+t + (x.stuck ? '<br>Одно изменение конфликтует с чужим. <button id="qdrop">Отменить моё изменение</button>' : '');
+  el.innerHTML = '<span style="color:'+c+'">●</span> '+t + (x.stuck ? '<br>Одно изменение нельзя отправить (конфликт или нет прав). <button id="qdrop">Отменить моё изменение</button>' : '');
   if(x.stuck) $('qdrop').onclick = () => { if(confirm('Удалить это изменение из очереди без отправки?')) store.drop().then(() => location.reload()).catch(()=>{}); };
 }
 const store = useApi ? queued(apiStore, apiStore.call, cloud ? tg.CloudStorage : null, showSync) : cloudStore;
 if(useApi){
   const again = () => { if(store.pending() || store.unread()) store.flush(); };
-  const ping = () => apiStore.ping().then(again, ()=>{});
+  const beat = () => { again(); if(syncTick) syncTick(); };
+  const tick = heartbeat(apiStore.ping, beat, document, setInterval);
   onLink = apiStore.onCheck = () => store.repaint();
-  addEventListener('offline', () => setLink('off')); addEventListener('online', ping);
-  setInterval(() => { if(link!=='ok') ping(); }, 10000);
-  if(navigator.onLine===false) setLink('off');
+  addEventListener('offline', () => setLink('off')); addEventListener('online', tick);
+  if(navigator.onLine===false) setLink('off'); else tick();
   addEventListener('online', again); document.addEventListener('visibilitychange', again); setInterval(again, 30000);
 }
+/*SYNC_START*/
+/* Автообновление: сверяем версии файлов; изменились и никто ничего не заполняет: перерисовываем. */
+function autoSync(getVers, apply, busy){
+  let seen, running = false;
+  return async () => {
+    if(running || busy()) return;
+    running = true;
+    try{ const v = JSON.stringify(await getVers()); if(v!==seen && await apply()) seen = v; }
+    catch(e){}   // нет связи или старый сервер: попробуем в следующий раз
+    finally{ running = false; }
+  };
+}
+/* Идёт ввод: поле в фокусе, в нём печатали или в черновике расхода есть текст. */
+function formBusy(doc, edited){
+  return [...doc.querySelectorAll('input,textarea')].some(e => e.offsetParent!==null && !['date','month','file'].includes(e.type)
+    && (e===doc.activeElement || (e.id!=='find' && (edited.has(e) || (/^(xn|xon|xoa|xa|xc)$/.test(e.id) && e.value!=='')))));
+}
+/*SYNC_END*/
+/*BEAT_START*/
+/* Проверка связи, пока приложение на экране: раз в 10 секунд и сразу при возврате. Свёрнуто: не опрашиваем. */
+function heartbeat(ping, after, doc, every){
+  let busy = false;
+  const tick = () => {
+    if(busy || doc.visibilityState==='hidden') return Promise.resolve();
+    busy = true;
+    return ping().then(after, ()=>{}).finally(() => { busy = false; });
+  };
+  doc.addEventListener('visibilitychange', tick);
+  every(tick, 10000);
+  return tick;
+}
+/*BEAT_END*/
 /*CACHE_START*/
 /* Копия данных в телефоне: показываем сразу, свежее догружаем в фоне. DeviceStorage, иначе CloudStorage (куски по 4000), иначе без копии.
    Копия только для показа: на сервер она целиком не отправляется. */
@@ -727,8 +793,8 @@ const firstMonth = (now = new Date()) => { const d = new Date(now.getFullYear(),
 const trim = items => Object.fromEntries(Object.entries(items).filter(([k,v]) => v && (!k.startsWith('m_') || k.slice(2)>=firstMonth())));
 function withCopy(st, box){
   const real = {keys: st.keys, get: st.get, set: st.set, del: st.del, saveRows: st.saveRows};
-  let src = null, shadow = {}, timer = 0, writes = 0;
-  const later = () => { clearTimeout(timer); timer = setTimeout(() => { if(st.shopName()) box.save({shop: st.shopName(), items: trim(shadow)}); }, 300); };
+  let src = null, shadow = {}, timer = 0, writes = 0, dead = false;   // dead: копию стёрли, заново не пишем
+  const later = () => { clearTimeout(timer); if(dead) return; timer = setTimeout(() => { if(st.shopName()) box.save({shop: st.shopName(), items: trim(shadow)}); }, 300); };
   const put = (k,v) => { writes++; for(const o of [shadow, src]) if(o){ if(v===undefined) delete o[k]; else o[k] = v; } later(); };
   const locked = () => Promise.reject(new Error('Идёт обновление данных, подождите'));
   Object.assign(st, {
@@ -749,7 +815,14 @@ function withCopy(st, box){
       try{ await redraw(); }finally{ src = null; }
       updating = false; later();
     },
-    wipe: () => { clearTimeout(timer); shadow = {}; return box.clear(); }
+    async swap(load, busy, redraw){   // свежие данные сервера на экран; false = отложено
+      const was = writes, items = await load();
+      if(was!==writes || busy()) return false;   // пока качали, начали вводить или записали: в другой раз
+      src = items; shadow = {...items};
+      try{ await redraw(); }finally{ src = null; }
+      later(); return true;
+    },
+    wipe: () => { dead = true; clearTimeout(timer); shadow = {}; return box.clear(); }
   };
 }
 /*CACHE_END*/
@@ -760,6 +833,9 @@ const xset = useApi ? (k,v) => store.set(k,v) : xsetCloud;   // у сервер�
    data = { "2026-12-15": {c: наличные, n: безналичные}, ... }
    В хранилище записи делятся по месяцам: ключ "m:2026-12" */
 const data = {};
+let typed = false, syncTick = null;
+const edited = new Set();   // поля, в которых печатали
+document.addEventListener('input', e => edited.add(e.target), true);
 let qrOn = false;
 function qrShow(){ $('qrbtn').classList.toggle('on',qrOn); $('qrbtn').setAttribute('aria-checked',qrOn); $('qf').hidden = !qrOn; }
 const $ = id => document.getElementById(id);
@@ -840,6 +916,7 @@ function jrnl(){   // блоки «Вчера», «Неделя», «После�
   $('jlr').innerHTML = ks.map(k => `<div class="dr"><span>${k===prev ? 'Вчера' : new Date(k+'T12:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short'}).replace('.','')} <small>${wd(k)}</small></span><b>${money(tot(data[k]))}</b></div>`).join('');
 }
 function fillForm(){
+  for(const id of ['c','n','q']) edited.delete($(id)); typed = false;
   const e = data[date];
   $('td').hidden = date===today();
   $('d').value = date;
@@ -1775,6 +1852,7 @@ function offerMigration(){
     try{
       if(!(await src.keys()).some(k => MIG_RX.test(k))) return done();
       if((await store.get([flag]))[flag]) return done();
+      if(myRole && myRole!=='owner') return done();
       show('Найдены старые данные в облаке Telegram. Перенести их в магазин на сервере? Данные сервера не перезаписываются.', 'Перенести');
     }catch(e){ done(); }   // нет связи: обычная загрузка покажет ошибку
   });
@@ -1784,7 +1862,6 @@ const opened = cache ? cache.open() : Promise.resolve(null);
 const boot = opened.then(c => !c && useApi && cloud ? offerMigration() : null);
 const first = boot.then(load).then(v => { dataOk = true; return fillForm(v); }).catch(()=>{}).then(() => loadExp());
 const note = t => { copyNote = t; showWarn(); };
-let typed = false;
 for(const id of ['c','n','q']) $(id).addEventListener('input', () => typed = true);
 document.addEventListener('click', e => {   // пока на экране копия: можно только смотреть и вносить выручку
   if(!updating) return;
@@ -1816,6 +1893,16 @@ if(cache) opened.then(c => {
   };
   return Promise.all([first, skFirst]).then(run);
 });
+if(cache){
+  const busy = () => updating || !dataOk || expBusy || apiStore.active>0 || store.pending()>0 || !Sk.idle() || formBusy(document, edited);
+  const loadAll = async () => Object.assign({}, ...(await Promise.all(['revenue.json','expenses.json','stock.json','settings.json'].map(f => apiStore.call('/data/file/'+f,'GET')))).map(x => x.items));
+  const show2 = async () => {   // та же страница и то же место, только данные новые
+    await redraw();
+    const on = id => !$(id).hidden;
+    if(on('rep')) renderReport(); if(on('tab')) renderTable(); if(on('exp')) renderExp(); if(on('exnew')) renderNew(); if(on('excard')) renderCard();
+  };
+  Promise.all([first, skFirst]).then(() => { syncTick = autoSync(async () => (await apiStore.call('/data/vers','GET')).vers, () => cache.swap(loadAll, busy, show2), busy); });
+}
 /* ---------- склад (перенесён из sklad.html) ---------- */
 const Sk=(()=>{
 let P={},meta={cats:[],seq:1},H={},fail=false,ready=false,page='stk',cur=null,mode='',arm='',per=1,day='',find='',q=Promise.resolve();
@@ -1847,7 +1934,7 @@ function log(id,t,n,old){const now=new Date(),d=ymd(now);(H[d]=H[d]||[]).push([n
 async function load(quiet){try{const all=(await store.keys()).filter(k=>k.startsWith('w_'));
   const v=all.length?await store.get(all):{},limit=ago(45);
   all.sort((a,b)=>(+(a.split('_')[3]||1))-(+(b.split('_')[3]||1)));
-  for(const k of all){if(k.startsWith('w_h_')){const d=k.split('_')[2];if(d<limit){if(!updating)write(()=>store.del(k));continue}(H[d]=H[d]||[]).push(...JSON.parse(v[k]))}
+  for(const k of all){if(k.startsWith('w_h_')){const d=k.split('_')[2];if(d<limit){if(!updating&&myRole!=='accountant')write(()=>store.del(k));continue}(H[d]=H[d]||[]).push(...JSON.parse(v[k]))}
    else if(k==='w_meta')meta=JSON.parse(v[k]);else{const p=JSON.parse(v[k]);P[p.id]=p}}
  for(const d in H)HB[d]=H[d].slice();
  }catch(e){fail=true}ready=true;if(!quiet)draw()}
@@ -1936,8 +2023,122 @@ async function merge(st){ // st: копия v2 или старый склад {P
    const op=typeof e[5]==='string'?e[5]:'',row=[e[0],ids[e[1]]??String(e[1]),e[2],n0(e[3]),...(op?[e[4]===null?null:n0(e[4]),op]:e.length>4?[n0(e[4])]:[])],day=H[d]=H[d]||[];
    if(!day.some(o=>op?o[5]===op:JSON.stringify(o)===JSON.stringify(row))){day.push(row);days.add(d)}}}
  days.forEach(d=>{H[d].sort((a,b)=>a[0].localeCompare(b[0]));saveH(d)});saveM();await q;draw();if(broke!==n)throw 0}
-return {reload:()=>reset(),load,dump,merge,show:p=>{if(p!==page){arm='';if(p!=='prod'&&!(p==='add'&&mode==='new'))mode=''}page=p;draw()}}})();
+return {reload:()=>reset(),idle:()=>!pending&&!grp,load,dump,merge,show:p=>{if(p!==page){arm='';if(p!=='prod'&&!(p==='add'&&mode==='new'))mode=''}page=p;draw()}}})();
 skFirst = boot.then(() => Sk.load());
+(() => {
+  const JOB = {owner:'владелец', seller:'продавец', accountant:'бухгалтер'};
+  const box = document.createElement('div'); box.id = 'staff'; box.className = 'panel backup'; box.hidden = true;
+  box.innerHTML = '<b>Должность</b><div id="stmine"></div><div id="stonce" class="sr" hidden></div><div id="stadd" class="sr" hidden><b>Новый сотрудник</b><input id="stlogin" placeholder="Логин: a-z, 0-9" autocomplete="off" autocapitalize="none" maxlength="32"><select id="stjob"><option value="seller">продавец</option><option value="accountant">бухгалтер</option></select><div class="brow"><button class="pill" data-a="add">Оформить</button></div></div><div id="stlist"></div>';
+  $('prof').appendChild(box);
+  const api = (p, m, b) => apiStore.call(p, m, b);
+  const fail = e => toast(e.message);
+  /*STAFF_START*/
+  const WHY = {other_shop:'Этот логин занят, выберите другой', off:'Доступ отключён администратором', bad:'Логин: 3–32 знака, a-z 0-9 _ . -', not_found:'Сотрудник не найден'};
+  let staffList = [], ask = null, busy = false;   // ask: {login, a} — ждём «Да» или «Нет»
+  const btn = (a, login, text) => '<button class="pill" data-a="'+a+'" data-u="'+escH(login)+'">'+text+'</button>';
+  function row(u){
+    let h = '<div class="sr"><b>'+escH(u.login)+'</b>: '+(!u.seen ? 'неизвестно' : JOB[u.job]||'не назначена')+(u.off?' · отключён':'');
+    if(u.job==='owner') return h+'</div>';
+    if(ask && ask.login===u.login) return h+'<p>'+(ask.a==='delete' ? 'Уволить? Логин удалится.' : 'Выдать новый пароль? Старый перестанет работать.')+'</p><div class="brow">'+btn('no', u.login, 'Нет')+btn('yes', u.login, 'Да')+'</div></div>';
+    if(!u.off) h += '<select data-u="'+escH(u.login)+'">'+(u.job ? '' : '<option value="">должность не назначена</option>')+['seller','accountant'].map(j => '<option value="'+j+'"'+(u.job===j?' selected':'')+'>'+JOB[j]+'</option>').join('')+'</select>';
+    return h+'<div class="brow">'+(u.off ? '' : btn('key', u.login, 'Ключ')+btn('password', u.login, 'Пароль'))+btn('delete', u.login, 'Уволить')+'</div></div>';
+  }
+  const draw = () => { $('stlist').innerHTML = staffList.map(row).join(''); };
+  const hide = () => { $('stonce').hidden = true; $('stonce').innerHTML = ''; };
+  function once(login, password, key){   // показываем один раз, нигде не сохраняем
+    const lines = ['Логин: '+login]; if(password) lines.push('Пароль: '+password); if(key) lines.push('Ключ (1 час, один раз): '+key);
+    $('stonce').innerHTML = escH(lines.join('\n'))+'\n\nПоказано один раз. Перешлите сотруднику.'+(key ? ' Он отправляет боту /key.' : ' Для входа выдайте ему ключ.')+'\n<button class="pill" data-a="hide">Скрыть</button>';
+    $('stonce').hidden = false; if($('stonce').scrollIntoView) $('stonce').scrollIntoView({block:'nearest'});
+  }
+  async function list(){
+    if(myRole!=='owner') return;
+    try{ staffList = (await api('/staff', 'GET')).staff; draw(); }catch(e){ fail(e); }
+  }
+  async function act(fn){
+    if(busy) return; busy = true;
+    try{ await fn(); }catch(e){ toast(WHY[e.code] || e.message); }
+    ask = null; await list(); busy = false;
+  }
+  const getKey = async (login, role) => { const j = await api('/staff/key', 'POST', role ? {login, role} : {login}); once(j.login, j.password, j.key); };
+  box.onclick = e => {
+    const t = e.target.closest('[data-a]'); if(!t || busy) return;
+    const a = t.dataset.a, login = t.dataset.u;
+    if(a==='hide') return hide();
+    if(a==='delete' || a==='password'){ ask = {login, a}; return draw(); }
+    if(a==='no'){ ask = null; return draw(); }
+    if(a==='key') return act(() => getKey(login));
+    if(a==='add'){
+      const name = $('stlogin').value.trim().toLowerCase();
+      if(!/^[a-z0-9_.-]{3,32}$/.test(name)) return toast(WHY.bad);
+      if(staffList.some(u => u.login===name)) return toast('Такой сотрудник уже есть');
+      return act(async () => { await getKey(name, $('stjob').value); $('stlogin').value = ''; });
+    }
+    if(a==='yes' && ask && ask.login===login){
+      const what = ask.a;
+      return act(async () => { hide(); const j = await api('/staff/do', 'POST', {login, action: what}); if(what==='password') once(login, j.password); else toast('Уволен: '+login); });
+    }
+  };
+  box.onchange = e => { const u = e.target.dataset && e.target.dataset.u, role = e.target.value;
+    if(u && role) act(async () => { await api('/staff/do', 'POST', {login:u, action:'job', role}); toast('Должность изменена'); }); };
+  document.querySelector('#nav [data-t=p]').addEventListener('click', () => { hide(); ask = null; list(); });
+  /*STAFF_END*/
+  let asked = '';
+  onMe = j => {
+    const was = document.body.dataset.role; document.body.dataset.role = myRole; box.hidden = !myRole; $('stmine').textContent = 'Ваша: '+(JOB[myRole]||''); $('stadd').hidden = myRole!=='owner'; if(myRole!=='owner'){ staffList = []; $('stlist').innerHTML = ''; hide(); }
+    if(was!==myRole && myRole==='owner' && !$('prof').hidden) setTimeout(list);
+    const t = j.transfer, el = $('transfer'), key = t ? t.login+' '+t.role : '';
+    if(key===asked) return; asked = key; el.hidden = !t; if(!t) return;
+    el.innerHTML = '<b>'+(t.role==='owner' ? 'Передать магазин логину '+escH(t.login)+'?' : 'Изменить вашу должность на «'+JOB[t.role]+'»?')+'</b><p>После подтверждения вы больше не сможете менять настройки, добавлять и увольнять сотрудников.</p><div class="brow"><button class="pill" id="tno">Отклонить</button><button class="pill" id="tyes">Подтвердить</button></div>';
+    let sure = false;
+    const send = async accept => { try{ await api('/staff/answer', 'POST', {login:t.login, role:t.role, accept}); asked = ''; el.hidden = true; }catch(e){ fail(e); asked = ''; el.hidden = true; } };
+    $('tno').onclick = () => send(false);
+    $('tyes').onclick = () => { if(sure) return send(true); sure = true; $('tyes').textContent = 'Точно? Нажмите ещё раз'; };
+  };
+  document.addEventListener('click', e => {
+    if(myRole!=='accountant') return;
+    const t = e.target.closest('#bgo,#qrbtn,[data-x],[data-s]'); if(!t) return;
+    if(t.dataset.x && !['del','spend','kd','create','osd'].includes(t.dataset.x)) return;
+    if(t.dataset.s && !['mv','count','save','del','dcat','cat','ren','acc','undo'].includes(t.dataset.s)) return;
+    e.stopImmediatePropagation(); e.preventDefault(); toast('Только просмотр');
+  }, true);
+  onMe(lastMe);
+})();
+/*OUT_START*/
+/* Выход. Пока не всё отправлено или нет связи, не выпускаем и ничего не стираем. */
+async function leave(d){
+  const stop = m => { throw new Error(m); };
+  await d.api.ping();
+  await d.store.flush();
+  for(let i=0; i<60 && !d.idle(); i++) await d.sleep(500);
+  if(d.store.unread() || !d.idle()) stop('Данные ещё отправляются. Подождите и попробуйте снова');
+  if(d.store.pending()) stop('Есть неотправленная запись. Дождитесь отправки или отмените её вверху экрана');
+  const shop = d.store.shopName();
+  await d.api.logout();
+  if(d.cache) await d.cache.wipe();
+  if(d.cs && shop){ const P = fn => new Promise(ok => { const t = setTimeout(() => ok(null), 5000); fn((e,v) => { clearTimeout(t); ok(e ? null : v); }); });
+    for(const k of (await P(cb => d.cs.getKeys(cb)) || []).filter(k => k.startsWith('q_'+shop+'_'))) await P(cb => d.cs.removeItem(k, cb)); }
+}
+/*OUT_END*/
+if(useApi) (() => {
+  const box = document.createElement('div'); box.className = 'panel backup';
+  $('prof').appendChild(box);
+  const start = () => { box.innerHTML = '<div class="brow"><button class="pill" data-o="ask">Выйти</button></div>'; };
+  const bye = document.createElement('div'); bye.id = 'bye'; bye.hidden = true; document.body.appendChild(bye);
+  box.onclick = async e => {
+    const t = e.target.closest('[data-o]'); if(!t) return;
+    if(t.dataset.o==='ask'){ box.innerHTML = '<p>Выйти из аккаунта на этом устройстве?</p><div class="brow"><button class="pill" data-o="no">Нет</button><button class="pill" data-o="yes">Да</button></div>'; return; }
+    start(); if(t.dataset.o!=='yes') return;
+    bye.textContent = 'Выходим…'; bye.hidden = false;   // закрывает экран: новое ввести нельзя
+    try{
+      await leave({api: apiStore, store, cache, cs: cloud ? tg.CloudStorage : null, sleep: ms => new Promise(ok => setTimeout(ok, ms)),
+        idle: () => !expBusy && !apiStore.active && !store.saving() && Sk.idle()});
+    }catch(x){ bye.hidden = true; return toast(x.message); }
+    try{ tg.disableClosingConfirmation(); }catch(x){}
+    bye.textContent = 'Вы вышли.\n\nЧтобы войти в другой магазин или снова в этот:\n1. Возьмите ключ у владельца или администратора.\n2. Отправьте боту /key.\n3. Введите ключ, логин и пароль.\n4. Нажмите «Открыть».\n\n';
+    const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Закрыть'; b.onclick = () => tg.close(); bye.appendChild(b);
+  };
+  start();
+})();
 </script>
 </body>
 </html>
