@@ -376,19 +376,14 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 <div id="toast"></div>
 
 <style>
-body[data-role=seller] :is(#esbtn,#qrbtn,#bload,#bgo),body[data-role=accountant] :is(#esbtn,#qrbtn,#bload,#bgo,#save,#del,#xadd){display:none!important}
-body:not([data-role=owner]) :is(#bkpanel,#tzrow){display:none!important}
-body[data-role=accountant] #jbox{display:none}
+/*GUEST_CSS*/
+body[data-role=seller] :is(#xadd,#bkpanel,#tzrow,[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv][data-v=o],[data-s=mv][data-v=i]),
+body[data-role=accountant] :is(#save,#del,#xadd,#bkpanel,#tzrow,[data-x=del],[data-x=spend],[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv],[data-s=undo]),
+body:is([data-role=seller],[data-role=accountant]) .setrow:has(#qrbtn,#esbtn){display:none!important}
+/*GUEST_CSS_END*/
 .jwho{font-size:11px;opacity:.6;text-transform:lowercase}
 #jlist .row{cursor:default}
-body[data-role=seller] .setrow:has(#qrbtn,#esbtn),body[data-role=accountant] .setrow:has(#qrbtn,#esbtn){display:none}
-#staff .sr{padding:12px 0;border-top:1px solid var(--panel2)}
-#staff :is(input,select){font:inherit;font-size:16px;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:12px;border:1px solid var(--panel2);background:var(--panel);color:var(--tx)}
-#bye{position:fixed;inset:0;z-index:60;background:var(--panel);color:var(--tx);padding:calc(env(safe-area-inset-top,0px) + 48px) 24px 24px;white-space:pre-line;overflow:auto}
-#stonce{user-select:text;-webkit-user-select:text;white-space:pre-wrap;word-break:break-all}
-#transfer{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:50;background:var(--panel);color:var(--tx);border:2px solid var(--tx);border-radius:20px;padding:16px}
 </style>
-<div id="transfer" hidden></div>
 <script>
 /* ---------- Telegram и хранилище ----------
    Данные лежат в облачном хранилище Telegram (CloudStorage), оно личное для каждого пользователя.
@@ -544,7 +539,7 @@ function rowsChange(items, keyAt, rx, before, after, byId, replay){
    Токен сессии хранится в SecureStorage/CloudStorage. Формат ключей и значений тот же, что в облаке Telegram. */
 const API_BASE = 'https://manager-store-bot-beta2.onrender.com';
 const useApi = !!API_BASE;   // задан сервер = только сервер: вне Telegram тоже не пишем в браузер, а показываем ошибку
-let lastMe = {}, myRole = '', onMe = () => {};
+let lastMe = {}, myRole = '', onMe = () => { document.body.dataset.role = myRole; };   // seller и accountant теперь только гости
 let shopTz = '', onTz = () => {};
 const seeMe = j => { if(j && j.tz && j.tz!==shopTz){ const was = today(); shopTz = j.tz; onTz(was); }  if(j && 'role' in j){ lastMe = j; myRole = j.role || ''; onMe(j); } return j; };
 let link = 'ok', onLink = () => {};   // ok / off (нет сети) / bad (плохая сеть)
@@ -574,7 +569,7 @@ const apiStore = (() => {
     if(d==='revoked') await revoked();
     if(d==='denied') e.message = 'Это приложение только для владельца.';
     if(d==='one_shop') e.message = 'Вход по ID работает, только когда на сервере ровно один магазин.';
-    if(d==='old_date') e.message = 'Продавец может менять только сегодняшнее';
+    if(d==='old_date') e.message = 'Гостю можно только сегодня: выручка, расход, продажа';
     else if(d==='forbidden') e.message = 'По вашей должности это действие недоступно.';
     else if(r.status===401 || r.status===403) apiErr = e.message;
     return e;
@@ -865,7 +860,7 @@ const iso = d => new Date(d.getTime() - d.getTimezoneOffset()*6e4).toISOString()
 const nowDate = () => { const s = useApi && apiStore.clock(); return s ? new Date(s*1000) : new Date(); };
 const today = () => shopTz ? new Intl.DateTimeFormat('en-CA', {timeZone:shopTz, year:'numeric', month:'2-digit', day:'2-digit'}).format(nowDate()) : iso(new Date());
 const oldForSeller = d => myRole==='seller' && d!==today();
-const OLD_MSG = 'Продавец может менять только сегодняшнее';
+const OLD_MSG = 'Гостю можно только сегодня: выручка, расход, продажа';
 const money = x => (Math.round(x*100)/100).toLocaleString('ru-RU') + ' ₽';
 /* Деньги: округление до копейки «как на бумаге» (1,005 → 1,01; обычный Math.round(1.005*100) даёт 1,00 из-за двоичной дроби) и общий предел суммы. */
 const r2 = x => Math.round(x*100 + 1e-7)/100, MAXSUM = 1e9;
@@ -2252,120 +2247,6 @@ async function merge(st){ // st: копия v2 или старый склад {P
  days.forEach(d=>{H[d].sort((a,b)=>a[0].localeCompare(b[0]));saveH(d)});saveM();await q;draw();if(broke!==n)throw 0}
 return {reload:()=>reset(),idle:()=>!pending&&!grp,load,dump,merge,show:p=>{if(p!==page){arm='';if(p!=='prod'&&!(p==='add'&&mode==='new'))mode=''}page=p;draw()}}})();
 skFirst = boot.then(() => Sk.load());
-(() => {
-  const JOB = {owner:'владелец', seller:'продавец', accountant:'бухгалтер'};
-  const box = document.createElement('div'); box.id = 'staff'; box.className = 'panel backup'; box.hidden = true;
-  box.innerHTML = '<b>Должность</b><div id="stmine"></div><div id="stonce" class="sr" hidden></div><div id="stadd" class="sr" hidden><b>Новый сотрудник</b><input id="stlogin" placeholder="Логин: a-z, 0-9" autocomplete="off" autocapitalize="none" maxlength="32"><select id="stjob"><option value="seller">продавец</option><option value="accountant">бухгалтер</option></select><div class="brow"><button class="pill" data-a="add">Оформить</button></div></div><div id="stlist"></div>';
-  $('prof').appendChild(box);
-  const api = (p, m, b) => apiStore.call(p, m, b);
-  const fail = e => toast(e.message);
-  /*STAFF_START*/
-  const WHY = {other_shop:'Этот логин занят, выберите другой', off:'Доступ отключён администратором', bad:'Логин: 3–32 знака, a-z 0-9 _ . -', not_found:'Сотрудник не найден'};
-  let staffList = [], ask = null, busy = false;   // ask: {login, a} — ждём «Да» или «Нет»
-  const btn = (a, login, text) => '<button class="pill" data-a="'+a+'" data-u="'+escH(login)+'">'+text+'</button>';
-  function row(u){
-    let h = '<div class="sr"><b>'+escH(u.login)+'</b>: '+(!u.seen ? 'неизвестно' : JOB[u.job]||'не назначена')+(u.off?' · отключён':'');
-    if(u.job==='owner') return h+'</div>';
-    if(ask && ask.login===u.login) return h+'<p>'+(ask.a==='delete' ? 'Уволить? Логин удалится.' : 'Выдать новый пароль? Старый перестанет работать.')+'</p><div class="brow">'+btn('no', u.login, 'Нет')+btn('yes', u.login, 'Да')+'</div></div>';
-    if(!u.off) h += '<select data-u="'+escH(u.login)+'">'+(u.job ? '' : '<option value="">должность не назначена</option>')+['seller','accountant'].map(j => '<option value="'+j+'"'+(u.job===j?' selected':'')+'>'+JOB[j]+'</option>').join('')+'</select>';
-    return h+'<div class="brow">'+(u.off ? '' : btn('key', u.login, 'Ключ')+btn('password', u.login, 'Пароль'))+btn('delete', u.login, 'Уволить')+'</div></div>';
-  }
-  const draw = () => { $('stlist').innerHTML = staffList.map(row).join(''); };
-  const hide = () => { $('stonce').hidden = true; $('stonce').innerHTML = ''; };
-  function once(login, password, key){   // показываем один раз, нигде не сохраняем
-    const lines = ['Логин: '+login]; if(password) lines.push('Пароль: '+password); if(key) lines.push('Ключ (1 час, один раз): '+key);
-    $('stonce').innerHTML = escH(lines.join('\n'))+'\n\nПоказано один раз. Перешлите сотруднику.'+(key ? ' Он отправляет боту /key.' : ' Для входа выдайте ему ключ.')+'\n<button class="pill" data-a="hide">Скрыть</button>';
-    $('stonce').hidden = false; if($('stonce').scrollIntoView) $('stonce').scrollIntoView({block:'nearest'});
-  }
-  async function list(){
-    if(myRole!=='owner') return;
-    try{ staffList = (await api('/staff', 'GET')).staff; draw(); }catch(e){ fail(e); }
-  }
-  async function act(fn){
-    if(busy) return; busy = true;
-    try{ await fn(); }catch(e){ toast(WHY[e.code] || e.message); }
-    ask = null; await list(); busy = false;
-  }
-  const getKey = async (login, role) => { const j = await api('/staff/key', 'POST', role ? {login, role} : {login}); once(j.login, j.password, j.key); };
-  box.onclick = e => {
-    const t = e.target.closest('[data-a]'); if(!t || busy) return;
-    const a = t.dataset.a, login = t.dataset.u;
-    if(a==='hide') return hide();
-    if(a==='delete' || a==='password'){ ask = {login, a}; return draw(); }
-    if(a==='no'){ ask = null; return draw(); }
-    if(a==='key') return act(() => getKey(login));
-    if(a==='add'){
-      const name = $('stlogin').value.trim().toLowerCase();
-      if(!/^[a-z0-9_.-]{3,32}$/.test(name)) return toast(WHY.bad);
-      if(staffList.some(u => u.login===name)) return toast('Такой сотрудник уже есть');
-      return act(async () => { await getKey(name, $('stjob').value); $('stlogin').value = ''; });
-    }
-    if(a==='yes' && ask && ask.login===login){
-      const what = ask.a;
-      return act(async () => { hide(); const j = await api('/staff/do', 'POST', {login, action: what}); if(what==='password') once(login, j.password); else toast('Уволен: '+login); });
-    }
-  };
-  box.onchange = e => { const u = e.target.dataset && e.target.dataset.u, role = e.target.value;
-    if(u && role) act(async () => { await api('/staff/do', 'POST', {login:u, action:'job', role}); toast('Должность изменена'); }); };
-  document.querySelector('#nav [data-t=p]').addEventListener('click', () => { hide(); ask = null; list(); });
-  /*STAFF_END*/
-  let asked = '';
-  onMe = j => {
-    const was = document.body.dataset.role; document.body.dataset.role = myRole; box.hidden = !myRole; $('stmine').textContent = 'Ваша: '+(JOB[myRole]||''); $('stadd').hidden = myRole!=='owner'; if(myRole!=='owner'){ staffList = []; $('stlist').innerHTML = ''; hide(); }
-    if(was!==myRole && myRole==='owner' && !$('prof').hidden) setTimeout(list);
-    const t = j.transfer, el = $('transfer'), key = t ? t.login+' '+t.role : '';
-    if(key===asked) return; asked = key; el.hidden = !t; if(!t) return;
-    el.innerHTML = '<b>'+(t.role==='owner' ? 'Передать магазин логину '+escH(t.login)+'?' : 'Изменить вашу должность на «'+JOB[t.role]+'»?')+'</b><p>После подтверждения вы больше не сможете менять настройки, добавлять и увольнять сотрудников.</p><div class="brow"><button class="pill" id="tno">Отклонить</button><button class="pill" id="tyes">Подтвердить</button></div>';
-    let sure = false;
-    const send = async accept => { try{ await api('/staff/answer', 'POST', {login:t.login, role:t.role, accept}); asked = ''; el.hidden = true; }catch(e){ fail(e); asked = ''; el.hidden = true; } };
-    $('tno').onclick = () => send(false);
-    $('tyes').onclick = () => { if(sure) return send(true); sure = true; $('tyes').textContent = 'Точно? Нажмите ещё раз'; };
-  };
-  document.addEventListener('click', e => {
-    if(myRole!=='accountant') return;
-    const t = e.target.closest('#bgo,#qrbtn,#esbtn,[data-x],[data-s]'); if(!t) return;
-    if(t.dataset.x && !['del','spend','kd','create','osd'].includes(t.dataset.x)) return;
-    if(t.dataset.s && !['mv','count','save','del','dcat','cat','ren','acc','undo'].includes(t.dataset.s)) return;
-    e.stopImmediatePropagation(); e.preventDefault(); toast('Только просмотр');
-  }, true);
-  onMe(lastMe);
-})();
-/*OUT_START*/
-/* Выход. Пока не всё отправлено или нет связи, не выпускаем и ничего не стираем. */
-async function leave(d){
-  const stop = m => { throw new Error(m); };
-  await d.api.ping();
-  await d.store.flush();
-  for(let i=0; i<60 && !d.idle(); i++) await d.sleep(500);
-  if(d.store.unread() || !d.idle()) stop('Данные ещё отправляются. Подождите и попробуйте снова');
-  if(d.store.pending()) stop('Есть неотправленная запись. Дождитесь отправки или отмените её вверху экрана');
-  const shop = d.store.shopName();
-  await d.api.logout();
-  if(d.cache) await d.cache.wipe();
-  if(d.cs && shop){ const P = fn => new Promise(ok => { const t = setTimeout(() => ok(null), 5000); fn((e,v) => { clearTimeout(t); ok(e ? null : v); }); });
-    for(const k of (await P(cb => d.cs.getKeys(cb)) || []).filter(k => k.startsWith('q_'+shop+'_'))) await P(cb => d.cs.removeItem(k, cb)); }
-}
-/*OUT_END*/
-if(useApi) (() => {
-  const box = document.createElement('div'); box.className = 'panel backup';
-  $('prof').appendChild(box);
-  const start = () => { box.innerHTML = '<div class="brow"><button class="pill" data-o="ask">Выйти</button></div>'; };
-  const bye = document.createElement('div'); bye.id = 'bye'; bye.hidden = true; document.body.appendChild(bye);
-  box.onclick = async e => {
-    const t = e.target.closest('[data-o]'); if(!t) return;
-    if(t.dataset.o==='ask'){ box.innerHTML = '<p>Выйти из аккаунта на этом устройстве?</p><div class="brow"><button class="pill" data-o="no">Нет</button><button class="pill" data-o="yes">Да</button></div>'; return; }
-    start(); if(t.dataset.o!=='yes') return;
-    bye.textContent = 'Выходим…'; bye.hidden = false;   // закрывает экран: новое ввести нельзя
-    try{
-      await leave({api: apiStore, store, cache, cs: cloud ? tg.CloudStorage : null, sleep: ms => new Promise(ok => setTimeout(ok, ms)),
-        idle: () => !expBusy && !apiStore.active && !store.saving() && Sk.idle()});
-    }catch(x){ bye.hidden = true; return toast(x.message); }
-    try{ tg.disableClosingConfirmation(); }catch(x){}
-    bye.textContent = 'Вы вышли.\n\nЧтобы войти снова, закройте приложение и откройте его.\n\n';
-    const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Закрыть'; b.onclick = () => tg.close(); bye.appendChild(b);
-  };
-  start();
-})();
 </script>
 </body>
 </html>
