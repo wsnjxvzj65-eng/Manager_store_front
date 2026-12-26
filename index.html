@@ -1014,7 +1014,7 @@ $('save').onclick = async () => {
   }
   data[d0] = ne;
   let keep = null;
-  try{ await persist(d0); ok('Сохранено'); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success'); }
+  try{ await persist(d0); toast('Сохранено'); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success'); }
   catch(e){ if(prevEntry) data[d0] = prevEntry; else delete data[d0]; toast(e.conflict || e.old ? e.message : why(e)); if(e.conflict) await fresh(); else keep = ['c','n','q'].map(id => $(id).value); }
   fillForm();
   if(keep && date===d0){ ['c','n','q'].forEach((id,i) => $(id).value = keep[i]); sum(); }
