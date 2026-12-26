@@ -932,8 +932,15 @@ async function persist(date){
   for(const d in data) if(d.slice(0,7)===ym) m[d.slice(8)] = data[d].q ? [data[d].c, data[d].n, data[d].q] : [data[d].c, data[d].n];
   if(Object.keys(m).length) await store.set('m_'+ym, JSON.stringify(m)); else await store.del('m_'+ym);
 }
+/*WHY_START*/
+/* Настоящая причина отказа при сохранении: текст и код сервера. Начало «Не сохранено» toast не подменяет. */
+function why(e){
+  const text = String((e && e.message) || e || 'причина неизвестна').replace(/^Не сохранено:? */,''), code = e ? [e.status, e.code].filter(Boolean).join(' ') : '';
+  return 'Не сохранено: ' + text + (code ? ' [' + code + ']' : '');
+}
+/*WHY_END*/
 function toast(t){ if(link!=='ok' && /^(Не удалось|Нет свежих|Фильтр не|Нет сети|Плохая сеть)/.test(t)) t = link==='off' ? 'Нет сети, попробуйте позже' : 'Плохая сеть, попробуйте позже';   // при отказе в записи
-  const el=$('toast'); el.textContent=t; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1800); }
+  const el=$('toast'); el.textContent=t; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'), t.startsWith('Не сохранено') ? 9000 : 1800); }
 
 /* ---------- экран «Ввод» ---------- */
 let date = today(), period = 'day', delArmed = false;   // day / week / month / custom
@@ -1008,7 +1015,7 @@ $('save').onclick = async () => {
   data[d0] = ne;
   let keep = null;
   try{ await persist(d0); ok('Сохранено'); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success'); }
-  catch(e){ if(prevEntry) data[d0] = prevEntry; else delete data[d0]; toast(e.conflict || e.old ? e.message : e.net ? LINK_MSG[link] || e.message : 'Не удалось сохранить, попробуйте ещё раз'); if(e.conflict) await fresh(); else keep = ['c','n','q'].map(id => $(id).value); }
+  catch(e){ if(prevEntry) data[d0] = prevEntry; else delete data[d0]; toast(e.conflict || e.old ? e.message : why(e)); if(e.conflict) await fresh(); else keep = ['c','n','q'].map(id => $(id).value); }
   fillForm();
   if(keep && date===d0){ ['c','n','q'].forEach((id,i) => $(id).value = keep[i]); sum(); }
 };
@@ -1826,7 +1833,7 @@ async function spendOn(tries = 0){
     (EX[ym] = EX[ym] || []).push(rec);
     if(useApi) UNSENT.set(sig, rec[0]);
     try{ await saveEx(ym, ver); }
-    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1); } toast('Не удалось сохранить, попробуйте ещё раз'); renderCard(); return; }
+    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1); } toast(why(err)); renderCard(); return; }
     UNSENT.delete(sig); xAmt = ''; xCom = ''; delArmExp = ''; toast('Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); renderCard();
   } finally { expBusy = false; }
 }
@@ -2128,7 +2135,7 @@ let AR={},AM={},used=[];   // архив истории: дни, состоян�
 let gen=0,pending=0,HB={},grp='',broke=0,done='',busy=false,snap=null;
 const ok=t=>{if(useApi)done=t;else toast(t)};   // «сохранено» только после ответа сервера
 const take=()=>JSON.stringify({P,meta,H,HB});
-const failW=async e=>{broke++;gen++;toast(e&&(e.conflict||e.old)?e.message:e&&e.net&&LINK_MSG[link]||'Не удалось сохранить на складе');
+const failW=async e=>{broke++;gen++;toast(e&&(e.conflict||e.old)?e.message:why(e));
  if(!useApi||(e&&e.conflict)||!snap)return reset();({P,meta,H,HB}=JSON.parse(snap));draw()};   // без сети возвращаем как было
 const reset=async quiet=>{P={};meta={cats:[],seq:1};H={};HB={};fail=false;ready=false;AR={};AM={};used=[];await load(quiet)};
 const write=fn=>{const g=gen,t=grp;pending++;q=q.then(async()=>{if(g!==gen)return;if(useApi)store.tag(t);const w=fn();if(useApi)store.tag('');await w;if(useApi&&pending===1&&store.stale){store.stale=false;await reset()}})
