@@ -314,6 +314,7 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
     <label class="rng"><small>По дату</small><span id="tl"></span><input type="date" id="to"></label>
   </div>
   <div id="rbody"></div>
+  <div id="jbox"><button class="btn ghost w" id="jopen">Журнал действий</button><select class="find" id="jm" aria-label="Месяц журнала" hidden></select><div id="jlist"></div></div>
 </main>
 
 <main id="exp" hidden></main>
@@ -345,12 +346,18 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
     <div class="seg" id="themeseg"><button data-m="auto">Авто</button><button data-m="light">Светлая</button><button data-m="dark">Тёмная</button></div></div>
   <div class="panel setlist">
     <div class="setrow"><span>QR-платежи</span><button class="sw" id="qrbtn" role="switch" aria-checked="false" aria-label="QR-платежи"></button></div>
+<div class="setrow"><span>Расходы и остаток</span><button class="sw" id="esbtn" role="switch" aria-checked="false" aria-label="Расходы и остаток"></button></div>
+    <div class="setrow" id="tzrow"><span>Часовой пояс магазина</span><select id="tz" aria-label="Часовой пояс магазина"><option value="Europe/Kaliningrad">Калининград</option><option value="Europe/Moscow">Москва</option><option value="Europe/Minsk">Минск</option><option value="Europe/Samara">Самара</option><option value="Asia/Yerevan">Ереван</option><option value="Asia/Tbilisi">Тбилиси</option><option value="Asia/Baku">Баку</option><option value="Asia/Yekaterinburg">Екатеринбург</option><option value="Asia/Tashkent">Ташкент</option><option value="Asia/Dushanbe">Душанбе</option><option value="Asia/Omsk">Омск</option><option value="Asia/Almaty">Алматы</option><option value="Asia/Bishkek">Бишкек</option><option value="Asia/Krasnoyarsk">Красноярск</option><option value="Asia/Irkutsk">Иркутск</option><option value="Asia/Yakutsk">Якутск</option><option value="Asia/Vladivostok">Владивосток</option><option value="Asia/Magadan">Магадан</option><option value="Asia/Kamchatka">Камчатка</option></select></div>
     <details class="backup acc" id="bkpanel"><summary>Резервная копия</summary>
     <small>Записи добавятся, совпадающие дни заменятся.</small>
-    <div class="brow"><button class="pill" id="bsave">Сохранить в файл</button><button class="pill" id="bload">Загрузить из файла</button></div>
+    <div class="brow"><button class="pill" id="bsave">Создать копию</button><button class="pill" id="bload">Загрузить из файла</button></div>
     <input type="file" id="bfile" accept=".txt,text/plain,application/json" hidden>
+    <div class="warn" id="bstat" hidden style="white-space:pre-line"></div>
+    <button class="btn" id="bdl" hidden>Сохранить файл</button>
     <textarea id="bbox" rows="4" hidden></textarea>
     <button class="btn" id="bgo" hidden>Загрузить из текста в поле</button>
+    <button class="lnk" id="bauto">Автокопии (за 7 дней)</button>
+    <div id="alist" hidden></div>
     <button class="lnk" id="btxt">Показать копию текстом</button></details>
   </div>
 </main>
@@ -369,8 +376,12 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 <div id="toast"></div>
 
 <style>
-body[data-role=seller] :is(#qrbtn,#bload,#bgo),body[data-role=accountant] :is(#qrbtn,#bload,#bgo,#save,#del,#xadd){display:none!important}
-body[data-role=seller] .setrow:has(#qrbtn),body[data-role=accountant] .setrow:has(#qrbtn){display:none}
+body[data-role=seller] :is(#esbtn,#qrbtn,#bload,#bgo),body[data-role=accountant] :is(#esbtn,#qrbtn,#bload,#bgo,#save,#del,#xadd){display:none!important}
+body:not([data-role=owner]) :is(#bkpanel,#tzrow){display:none!important}
+body[data-role=accountant] #jbox{display:none}
+.jwho{font-size:11px;opacity:.6;text-transform:lowercase}
+#jlist .row{cursor:default}
+body[data-role=seller] .setrow:has(#qrbtn,#esbtn),body[data-role=accountant] .setrow:has(#qrbtn,#esbtn){display:none}
 #staff .sr{padding:12px 0;border-top:1px solid var(--panel2)}
 #staff :is(input,select){font:inherit;font-size:16px;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:12px;border:1px solid var(--panel2);background:var(--panel);color:var(--tx)}
 #bye{position:fixed;inset:0;z-index:60;background:var(--panel);color:var(--tx);padding:calc(env(safe-area-inset-top,0px) + 48px) 24px 24px;white-space:pre-line;overflow:auto}
@@ -419,7 +430,7 @@ const clash = () => Object.assign(new Error('Эту запись уже изме
 const pick = (b,n,s) => { if(same(n,b)) return s; if(same(s,b) || same(s,n)) return n; throw clash(); };
 function mergeValue(k, b, n, s, abs){   // строки или undefined (ключа нет)
   if(n===b) return s;
-  if(s===b || k==='qr' || k==='cfg') return n;
+  if(s===b || k==='qr' || k==='cfg' || k==='expsum') return n;
   const J = x => x===undefined ? undefined : JSON.parse(x);
   if(k.startsWith('m_')){ const B = J(b)||{}, N = J(n)||{}, S = J(s)||{}, o = {};
     for(const d of new Set([...Object.keys(S), ...Object.keys(N), ...Object.keys(B)])){ const v = pick(B[d], N[d], S[d]); if(v!==undefined) o[d] = v; }
@@ -492,7 +503,7 @@ function versioned(call){   // call(path, method, body) → ответ серв�
           if(!Object.keys(items).length) return;
           const now = st.clock(), until = now===undefined ? undefined : now + st.ttl;
           sent = {items, ver:snap.ver, until};
-          await call('/data/set_many', 'POST', {items, vers:{[file]:snap.ver}, until}); return;
+          await call('/data/set_many', 'POST', {items, vers:{[file]:snap.ver}, until, restore: st.restoring || undefined}); return;
         }catch(e){
           if(e.final) throw e;
           if(e.status===409){ sent = null; i++; continue; }   // кто-то записал раньше: перечитываем и накладываем заново
@@ -508,7 +519,7 @@ function versioned(call){   // call(path, method, body) → ответ серв�
     await tx(fileOf(k), items => { m = mergeValue(k, base[k], v, items[k], abs); return {[k]: m===undefined ? null : m}; });
     base[k] = v; if(m!==v) st.stale = true; };
   return Object.assign(st, {base, add: tx,
-    ver: f => readFile(f).then(j => j.ver),
+    ver: f => readFile(f).then(j => j.ver), file: readFile,
     set: put, del: k => put(k, undefined),
     saveRows: (file, keyAt, rx, before, after, byId, ver) => tx(file, (items, v) => {
       if(ver!==undefined && v!==ver) throw Object.assign(new Error('Данные изменились'), {stale:true});
@@ -534,7 +545,8 @@ function rowsChange(items, keyAt, rx, before, after, byId, replay){
 const API_BASE = 'https://manager-store-bot-beta2.onrender.com';
 const useApi = !!API_BASE;   // задан сервер = только сервер: вне Telegram тоже не пишем в браузер, а показываем ошибку
 let lastMe = {}, myRole = '', onMe = () => {};
-const seeMe = j => { if(j && 'role' in j){ lastMe = j; myRole = j.role || ''; onMe(j); } return j; };
+let shopTz = '', onTz = () => {};
+const seeMe = j => { if(j && j.tz && j.tz!==shopTz){ const was = today(); shopTz = j.tz; onTz(was); }  if(j && 'role' in j){ lastMe = j; myRole = j.role || ''; onMe(j); } return j; };
 let link = 'ok', onLink = () => {};   // ok / off (нет сети) / bad (плохая сеть)
 const setLink = v => { if(link!==v){ link = v; onLink(); } };
 const LINK_MSG = {off:'Нет сети, данные не сохраняются', bad:'Плохая сеть, не сохранено'};
@@ -542,7 +554,7 @@ let apiErr = '';   // причина, если сервер отказал (по
 const apiStore = (() => {
   let token = '', loginP = null, out = false;   // пароль приложение не видит; хранится только токен сессии
   const T_READ = 65000, T_WRITE = 25000;   // сервер на бесплатном хостинге просыпается до минуты; запись ждём меньше
-  const NEED = 'Нужен вход: получите ключ у администратора и отправьте боту /key.';
+  const NEED = 'Нет входа. Закройте приложение и откройте снова.';
   const MSG = {401:NEED, 403:'Доступ отключён. Обратитесь к администратору.', 410:'Связь слишком медленная, не сохранено. Введите ещё раз', 502:'Сервер не смог сохранить данные.', 500:'Ошибка сервера.', 503:'Сервер не настроен.'};
   const P = fn => new Promise(ok => { const t = setTimeout(() => ok(null), 5000); try{ fn((e,v) => { clearTimeout(t); ok(e ? null : v); }); }catch(e){ clearTimeout(t); ok(null); } });
   const secure = () => tg && tg.SecureStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('9.0') ? tg.SecureStorage : null;
@@ -560,7 +572,10 @@ const apiStore = (() => {
     let d = ''; try{ const j = await r.json(); d = typeof j.detail==='string' ? j.detail : (j.detail && j.detail.error) || ''; }catch(e){}
     const e = new Error(MSG[r.status] || 'Сервер ответил ошибкой '+r.status); e.status = r.status; e.code = d;
     if(d==='revoked') await revoked();
-    if(d==='forbidden') e.message = 'По вашей должности это действие недоступно.';
+    if(d==='denied') e.message = 'Это приложение только для владельца.';
+    if(d==='one_shop') e.message = 'Вход по ID работает, только когда на сервере ровно один магазин.';
+    if(d==='old_date') e.message = 'Продавец может менять только сегодняшнее';
+    else if(d==='forbidden') e.message = 'По вашей должности это действие недоступно.';
     else if(r.status===401 || r.status===403) apiErr = e.message;
     return e;
   };
@@ -578,11 +593,9 @@ const apiStore = (() => {
   const login = () => loginP || (loginP = (async () => {
     try{
       if(!tg || !tg.initData){ apiErr = 'Откройте приложение в Telegram.'; throw new Error(apiErr); }
-      const code = new URLSearchParams(location.search).get('code');
-      if(code){ try{ await enter({code}); await saveToken(token); return; }catch(e){ if(e.net) throw e; } }   // код уже использован: пробуем сохранённый вход
-      const saved = await loadToken();
-      if(!saved){ apiErr = NEED; throw Object.assign(new Error(NEED), {status:401}); }
-      await enter({token: saved});
+      const saved = await loadToken();   // сервер пускает по Telegram ID; свой прежний вход использует снова
+      await enter(saved ? {token: saved} : {});
+      if(token !== saved) await saveToken(token);
     }
     finally{ loginP = null; }
   })());
@@ -651,7 +664,7 @@ function queued(api, call, cs, show){
       if(!q) return;
       const group = groupOf(q);
       try{ await api.add(fileFor(q.op), items => applyAll(items, group)); }
-      catch(e){ if(!e.conflict && e.code!=='forbidden' && ![400,413,422].includes(e.status)) throw e; bad.add(fileFor(q.op)); stuck = stuck || q; continue; }
+      catch(e){ if(!e.conflict && e.code!=='forbidden' && e.code!=='old_date' && ![400,413,422].includes(e.status)) throw e; bad.add(fileFor(q.op)); stuck = stuck || q; continue; }
       for(const x of group) for(const k of x.keys) await P(cb => cs.removeItem(k,cb));
       list = list.filter(x => !group.some(y => y.id===x.id)); paint();
     }
@@ -790,7 +803,7 @@ function copyBox(tg){
     } };
 }
 const firstMonth = (now = new Date()) => { const d = new Date(now.getFullYear(), now.getMonth()-2, 15); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); };
-const trim = items => Object.fromEntries(Object.entries(items).filter(([k,v]) => v && (!k.startsWith('m_') || k.slice(2)>=firstMonth())));
+const trim = items => Object.fromEntries(Object.entries(items).filter(([k,v]) => v));
 function withCopy(st, box){
   const real = {keys: st.keys, get: st.get, set: st.set, del: st.del, saveRows: st.saveRows};
   let src = null, shadow = {}, timer = 0, writes = 0, dead = false;   // dead: копию стёрли, заново не пишем
@@ -822,6 +835,13 @@ function withCopy(st, box){
       try{ await redraw(); }finally{ src = null; }
       later(); return true;
     },
+    async use(items, fn){   // только что прочитанные файлы выручки, расходов и настроек: читаем из них, без новых запросов
+      const mine = k => /^(m_|e_|ek_)|^(elists|qr|cfg|expsum)$/.test(k);
+      for(const o of [shadow, st.base]) for(const k in o) if(mine(k) && !(k in items)) delete o[k];
+      Object.assign(shadow, items); src = {...shadow};
+      try{ await fn(); } finally{ src = null; }
+      later();
+    },
     wipe: () => { dead = true; clearTimeout(timer); shadow = {}; return box.clear(); }
   };
 }
@@ -836,11 +856,16 @@ const data = {};
 let typed = false, syncTick = null;
 const edited = new Set();   // поля, в которых печатали
 document.addEventListener('input', e => edited.add(e.target), true);
-let qrOn = false;
+let qrOn = false, sumOn = false;   // sumOn: «Расходы и остаток» в отчёте, один на магазин
+function sumShow(){ $('esbtn').classList.toggle('on',sumOn); $('esbtn').setAttribute('aria-checked',sumOn); }
 function qrShow(){ $('qrbtn').classList.toggle('on',qrOn); $('qrbtn').setAttribute('aria-checked',qrOn); $('qf').hidden = !qrOn; }
 const $ = id => document.getElementById(id);
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-const today = () => iso(new Date());
+// «сегодня» и время — по часовому поясу магазина и часам сервера
+const nowDate = () => { const s = useApi && apiStore.clock(); return s ? new Date(s*1000) : new Date(); };
+const today = () => shopTz ? new Intl.DateTimeFormat('en-CA', {timeZone:shopTz, year:'numeric', month:'2-digit', day:'2-digit'}).format(nowDate()) : iso(new Date());
+const oldForSeller = d => myRole==='seller' && d!==today();
+const OLD_MSG = 'Продавец может менять только сегодняшнее';
 const money = x => (Math.round(x*100)/100).toLocaleString('ru-RU') + ' ₽';
 /* Деньги: округление до копейки «как на бумаге» (1,005 → 1,01; обычный Math.round(1.005*100) даёт 1,00 из-за двоичной дроби) и общий предел суммы. */
 const r2 = x => Math.round(x*100 + 1e-7)/100, MAXSUM = 1e9;
@@ -865,18 +890,32 @@ async function load(){
     }
     if(all.includes('qr')){ try{ qrOn = (await store.get(['qr'])).qr === '1'; }catch(e){} }
     qrShow();
+    sumOn = false;
+    if(all.includes('expsum')){ try{ sumOn = (await store.get(['expsum'])).expsum === '1'; }catch(e){} }
+    sumShow();
     if(all.includes('cfg')){ try{ const o = JSON.parse((await store.get(['cfg'])).cfg); if(o.min!=null) BEST_MIN = +o.min||0; else if(+o.best>0) BEST_MIN = +o.best; BEST_MAX = (o.max!=null && +o.max>0) ? +o.max : null; }catch(e){} }
   }catch(e){ loadFailed = true; }
   showWarn();
 }
-async function resync(){   // только сервер: перечитать выручку и расходы перед проверкой остатков
+/*RESYNC_START*/
+async function resync(){   // только сервер: перечитать выручку и расходы перед проверкой остатков. -> версия прочитанных расходов
   if(!useApi) return;
-  dataOk = false;
-  try{ Object.keys(data).forEach(k=>delete data[k]); await load(); } finally{ dataOk = true; }
-  for(const k in EX) delete EX[k]; for(const k in EXP_PARTS) delete EXP_PARTS[k]; for(const k in EXP_RAW) delete EXP_RAW[k];
-  EL.k = []; EL.s = []; await loadExp();
+  let snap = null;
+  if(cache){   // три файла одновременно вместо цепочки запросов; при старой очереди q_ читаем по-прежнему
+    if(store.pending() || store.unread()) await store.flush();
+    if(!store.pending()) snap = await Promise.all(['revenue.json','expenses.json','settings.json'].map(f => apiStore.file(f)));
+  }
+  const read = async () => {
+    dataOk = false;
+    try{ Object.keys(data).forEach(k=>delete data[k]); await load(); } finally{ dataOk = true; }
+    for(const k in EX) delete EX[k]; for(const k in EXP_PARTS) delete EXP_PARTS[k]; for(const k in EXP_RAW) delete EXP_RAW[k];
+    EL.k = []; EL.s = []; await loadExp();
+  };
+  if(snap) await cache.use(Object.assign({}, ...snap.map(x => x.items)), read); else await read();
   if(loadFailed || expFail) throw new Error('reload');
+  return snap ? snap[1].ver : undefined;
 }
+/*RESYNC_END*/
 const fresh = async () => { try{ await resync(); return true; }catch(e){ toast('Нет свежих данных с сервера, изменение не сделано'); return false; } };
 function showWarn(){
   const w = $('warn'); let html = '';
@@ -938,11 +977,18 @@ $('d').onchange = e => { if(e.target.value){ date = e.target.value; fillForm(); 
 $('td').onclick = () => { date = today(); fillForm(); };
 $('c').oninput = $('n').oninput = $('q').oninput = sum;
 
+onTz = was => { if(shopTz) $('tz').value = shopTz; if(date===was){ date = today(); if(dataOk) fillForm(); } };
+$('tz').onchange = async () => {
+  const v = $('tz').value;
+  try{ seeMe(await apiStore.call('/shop/tz', 'POST', {tz:v})); toast('Сохранено'); }
+  catch(e){ $('tz').value = shopTz; toast('Не удалось сохранить, попробуйте ещё раз'); }
+};
 $('save').onclick = async () => {
   if(loadFailed){ toast('Данные не загружены, сохранение отключено'); return; }
   if(!dataOk){ toast('Данные ещё загружаются, сохранение отключено'); return; }   // F2
   const d0 = date;   // дату запоминаем: пока идёт сохранение, пользователь мог открыть другой день
   if(d0 > today()){ toast('Нельзя внести выручку на будущую дату'); return; }
+  if(oldForSeller(d0)){ toast(OLD_MSG); fillForm(); return; }
   const c = $('c').value, n = $('n').value;
   const q = qrOn ? $('q').value : (data[d0] ? data[d0].q : 0);
   if(c==='' && n==='' && !+q){ toast('Введите сумму наличными или безналом'); return; }
@@ -971,6 +1017,7 @@ $('del').onclick = async () => {
   if(!dataOk){ toast('Данные ещё загружаются, удаление отключено'); return; }   // F2
   if(!delArmed){ delArmed = true; $('del').textContent = 'Нажмите ещё раз, чтобы удалить'; setTimeout(()=>{ if(delArmed) fillForm(); },3000); return; }
   const d0 = date;
+  if(oldForSeller(d0)){ toast(OLD_MSG); fillForm(); return; }
   if(useApi){ const seen = JSON.stringify(data[d0]); if(!await fresh()) return;
     if(JSON.stringify(data[d0])!==seen){ toast('Этот день уже изменил другой. Проверьте и повторите'); fillForm(); return; } }
   const prevEntry = data[d0];
@@ -1111,6 +1158,21 @@ function repAfter(keep){   // после отрисовки: положение 
     renderReport();
   };
 }
+/*BAL_START*/
+function balance(prefix, revenue, rows){   // prefix: 'ГГГГ-ММ-ДД' или 'ГГГГ-ММ'. Расходы только из источников выручки, свои не считаются
+  let rev = 0, exp = 0;
+  for(const d in revenue) if(d.startsWith(prefix)){ const e = revenue[d]; rev += toC(e.c) + toC(e.n) + toC(e.q||0); }
+  for(const ym in rows) for(const r of rows[ym]) if((ym+'-'+r[1]).startsWith(prefix) && REVCH[nrm(r[3])]) exp += toC(r[2]);
+  return {rev: rev/100, exp: exp/100, left: (rev-exp)/100};
+}
+/*BAL_END*/
+function balHtml(){
+  if(!sumOn) return '';
+  if(!expReady || expFail || loadFailed) return '<div class="list"><h3>Расходы и остаток</h3><div class="empty">'+(expFail || loadFailed ? 'Данные не загрузились' : 'Загрузка…')+'</div></div>';
+  const d = period==='day' && /^\d{4}-\d\d-\d\d$/.test(repSel) ? repSel : today(), m = period==='month' ? selKey() : d.slice(0,7);
+  const row = (title, p) => { const b = balance(p, data, EX); return `<div class="row"><div>${title}<small>выручка ${money(b.rev)} − расходы ${money(b.exp)}</small></div><b>${money(b.left)}</b></div>`; };
+  return '<div class="list"><h3>Расходы и остаток</h3>' + row('День, '+nice(d), d) + row(new Date(m+'-01T12:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}), m) + '</div>';
+}
 function renderReport(){
   $('fbtn').classList.toggle('on', repFilter);
   $('rngrow').hidden = period!=='custom';
@@ -1121,13 +1183,13 @@ function renderReport(){
   const fp = !repFilter ? '' : `<div class="thr"><div class="tl">Показывать дни с выручкой</div><div class="tr2"><input id="rfmin" type="number" inputmode="numeric" placeholder="от" value="${BEST_MIN}"><span>–</span><input id="rfmax" type="number" inputmode="numeric" placeholder="до" value="${BEST_MAX===null?'':BEST_MAX}"><button class="pill" id="rthrok">OK</button></div></div><small class="hint" style="display:block;margin:-4px 4px 12px">Подходит ${days.length} из ${allD.length} дн.</small>`;
   const old = $('rscr'), keep = (!repReset && old) ? old.scrollLeft : null;
   const chart = repChart(days);
-  if(!days.length){ $('rbody').innerHTML = fp + chart + (repFilter && allD.length ? '<div class="empty">В этом периоде нет дней '+bestTxt()+'.<br>Измените фильтр выше.</div>' : repMetric==='exp' ? '<div class="empty">Расходов за этот период нет.<br>Создайте карточку и спишите расход в разделе «Расходы».</div>' : '<div class="empty">За этот период записей нет.<br>Добавьте выручку на вкладке «Ввод».</div>'); repAfter(keep); return; }
+  if(!days.length){ $('rbody').innerHTML = fp + balHtml() + chart + (repFilter && allD.length ? '<div class="empty">В этом периоде нет дней '+bestTxt()+'.<br>Измените фильтр выше.</div>' : repMetric==='exp' ? '<div class="empty">Расходов за этот период нет.<br>Создайте карточку и спишите расход в разделе «Расходы».</div>' : '<div class="empty">За этот период записей нет.<br>Добавьте выручку на вкладке «Ввод».</div>'); repAfter(keep); return; }
   if(repMetric==='exp'){   // только вкладка «Расходы»: итого за период, график, список по дням
     const sum = Math.round(days.reduce((a,d) => a+ED[d].sum, 0)*100)/100;
     const hero = `<div class="hero"><div class="top"><div><small>Период: ${repTitle()}</small><span>${days.length} дн. с расходами</span></div></div><div class="inner"><small>Расходы за период${repFilter ? ' · дни по фильтру' : ''}</small><b>${money(sum)}</b></div></div>`;
     const rowsX = days.flatMap(d => ED[d].items.map(r => ({d, r})));
     const list = '<div class="list"><h3>Расходы, нажмите чтобы открыть карточку</h3>' + rowsX.map(({d,r}) => { const k = EL.k.find(c => c.n===r[4] && c.s===nrm(r[3])); return `<div class="row"${k ? ` data-k="${escH(k.id)}" data-dt="${d}"` : ''}><div>${nice(d)}<small>${escH(r[4])} · ${escH(nrm(r[3]))}${r[5] ? ' · '+escH(r[5]) : ''}</small></div><b>−${money(r[2])}</b></div>`; }).join('') + '</div>';
-    $('rbody').innerHTML = fp + hero + cmpHtml() + chart + list; repAfter(keep); return;
+    $('rbody').innerHTML = fp + hero + balHtml() + cmpHtml() + chart + list; repAfter(keep); return;
   }
   let c=0, n=0, qs=0; days.forEach(d=>{ c+=data[d].c; n+=data[d].n; qs+=data[d].q; });
   const total = c+n+qs;   // общая выручка = нал + безнал + QR (QR всегда в сумме, как в таблице и динамике)
@@ -1163,7 +1225,7 @@ function renderReport(){
        <div><small>Безнала в день</small><b>${money(n/days.length)}</b></div>
      </div>` + rows('По дням, нажмите чтобы изменить', days);
   }
-  $('rbody').innerHTML = fp + hero + cmpHtml() + chart + body;
+  $('rbody').innerHTML = fp + hero + balHtml() + cmpHtml() + chart + body;
   repAfter(keep);
 }
 $('rbody').onclick = e => {
@@ -1193,7 +1255,23 @@ $('to').onchange = e => { if(e.target.value){ to = e.target.value; if(to<from) f
 
 /* ---------- резервная копия (файл .txt, формат тот же: {"v":1,"data":{"2026-12-15":[нал,безнал]}}) ---------- */
 function backupText(){ const o = {}; for(const d in data) o[d] = [data[d].c, data[d].n, data[d].q||0]; return JSON.stringify({v:2, revenue:o, stock:Sk.dump(), expenses:expDump(), elists:{s:EL.s, k:EL.k}}); }
-async function restoreFrom(text){   // читает v2, старые копии журнала {v:1,data} и старого склада {P,C,L}
+let restoring = false;
+// восстановление и перенос сервер не пишет в журнал (сам проверяет, что это владелец)
+async function unlogged(fn){ if(!useApi) return fn(); apiStore.restoring = true; try{ return await fn(); } finally{ apiStore.restoring = false; } }
+async function restoreFrom(text){
+  if(restoring || copying) return;
+  restoring = true; const st = $('bstat'); st.hidden = false; st.textContent = '⏳ Восстанавливаю, не закрывайте приложение…';
+  $('bsave').disabled = $('bload').disabled = $('bgo').disabled = $('btxt').disabled = true;
+  let report = '';
+  try{
+    try{ await apiStore.call('/backup', 'GET'); }   // сервер разрешает только владельцу
+    catch(e){ report = e && e.status===403 ? '❌ Восстанавливать может только владелец' : '❌ Не восстановлено: нет связи с сервером или Диском'; return; }
+    await restoreRun(text, t => report = t);
+  }
+  catch(e){ report = 'Ошибка при восстановлении. Проверьте данные и повторите'; }
+  finally{ st.textContent = report || '❌ Не восстановлено: нет свежих данных с сервера'; restoring = false; $('bsave').disabled = $('bload').disabled = $('bgo').disabled = $('btxt').disabled = false; }
+}
+async function restoreRun(text, toast){   // читает v2, старые копии журнала {v:1,data} и старого склада {P,C,L}
   if(loadFailed || !dataOk){ toast('Сначала должны загрузиться данные'); return; }   // F2: !dataOk
   if(!await fresh()) return;
   let j; try{ j = JSON.parse(text); }catch(e){}
@@ -1208,22 +1286,22 @@ async function restoreFrom(text){   // читает v2, старые копии 
      Повреждённый день пропускается целиком, а не превращается в 0. День, который уменьшил бы уже потраченные деньги, тоже пропускается. */
   const t0 = today(), amt = v => { const x = typeof v==='number' ? v : (typeof v==='string' && v.trim()!=='' ? +v : NaN); return Number.isFinite(x) && x>=0 && x<=MAXSUM ? r2(x) : null; };
   const realDate = d => iso(new Date(+d.slice(0,4), +d.slice(5,7)-1, +d.slice(8))) === d;
-  const applied = []; let skipped = 0;
+  const applied = [], badDays = []; let skipped = 0;
   for(const d of dates){
     const a = obj[d], c = amt(a[0]), n = amt(a[1]), q = a.length>2 ? amt(a[2]) : 0;
-    if(a.length<2 || c===null || n===null || q===null || !realDate(d) || d>t0){ skipped++; continue; }
+    if(a.length<2 || c===null || n===null || q===null || !realDate(d) || d>t0){ skipped++; badDays.push(d); continue; }
     const ne = {c, n, q}, prev = data[d];
     if(prev && ['c','n','q'].some(x => toC(ne[x]) < toC(prev[x]))){   // как при ручном изменении: нельзя оставить расходы без денег
-      if(!expReady || expFail){ skipped++; continue; }
+      if(!expReady || expFail){ skipped++; badDays.push(d); continue; }
       const m = d.slice(0,7), b = cellFree()[m] || {c:0,n:0,q:0}; data[d] = ne; const af = cellFree()[m] || {c:0,n:0,q:0}; data[d] = prev;
-      if(['c','n','q'].some(x => af[x]<0 && af[x]<b[x])){ skipped++; continue; }
+      if(['c','n','q'].some(x => af[x]<0 && af[x]<b[x])){ skipped++; badDays.push(d); continue; }
     }
     applied.push([d, prev]); data[d] = ne;
   }
   const ms = [...new Set(applied.map(([d]) => d.slice(0,7)))]; let doneM = 0;
   const sk = () => skipped ? ', пропущено повреждённых или недопустимых дней: '+skipped : '';
   if(!applied.length && !stock && !hasEx){ toast('В копии нет корректных записей'+sk()); return; }
-  let r = {added:0, rejected:0};
+  let r = {added:0, rejected:0, skipped:[]};
   try{
     for(const ym of ms){ await persist(ym+'-01'); doneM++; }
     if(hasEx) r = await mergeExp(j);   // при своём сбое возвращает расходы как были и бросает ошибку
@@ -1235,16 +1313,75 @@ async function restoreFrom(text){   // читает v2, старые копии 
   }
   let stockFail = false;
   if(stock){ try{ await Sk.merge(stock); }catch(e){ stockFail = true; } }   // склад последним: слияние повторяемо, дублей не даёт
-  toast((stockFail ? 'Выручка и расходы восстановлены, склад нет: повторите импорт, дублей не будет. ' : '')+'Добавлено дней: '+applied.length+(stock && !stockFail?', склад тоже':'')+(r.added?', расходов: '+r.added:'')+(r.rejected?', расходов пропущено: '+r.rejected:'')+sk());
+  let jline = '';   // журнал: сервер расшифрует и добавит только недостающие записи
+  if(j.journal && useApi){ try{ jline = '\nЗаписей журнала: '+(await apiStore.call('/journal/restore', 'POST', {data:j.journal})).added; }catch(e){ jline = '\n⚠️ Журнал не восстановлен'; } }
+  toast((stockFail ? '⚠️ Склад не восстановлен: повторите загрузку, дублей не будет.\n' : '✅ Восстановление закончено.\n')
+    +'Дней выручки: '+applied.length+'\nРасходов: '+r.added+'\nСклад: '+(!stock ? 'нет в копии' : stockFail ? 'не восстановлен' : 'восстановлен')+jline
+    +(badDays.length ? '\n\nПропущенные дни: '+badDays.join(', ') : '')
+    +(r.rejected ? '\n\nНе записаны расходы ('+r.rejected+'):\n'+r.skipped.join('\n') : ''));
   $('bbox').hidden = true; $('bgo').hidden = true; fillForm();
 }
 
-function showText(){ if(updating){ toast('Дождитесь обновления данных'); return; } if(!Sk.dump()){ toast('Склад ещё не загрузился, копия не создана'); return; } if(!expReady || expFail){ toast(expFail ? 'Расходы не загрузились, копия не создана' : 'Расходы ещё загружаются, копия не создана'); return; } const b = $('bbox'); b.hidden = false; b.value = backupText(); $('bgo').hidden = false; }
-$('bsave').onclick = async () => {
-  if(updating){ toast('Дождитесь обновления данных'); return; }
-  if(!Sk.dump()){ toast('Склад ещё не загрузился, копия не создана'); return; }
-  if(!expReady || expFail){ toast(expFail ? 'Расходы не загрузились, копия не создана' : 'Расходы ещё загружаются, копия не создана'); return; } 
-  const text = backupText(), name = 'magazin-' + today() + '.txt';
+/*COPY_START*/
+function buildCopy(files, journal){   // копия только из файлов с Диска, а не из того, что на экране. Бросает Error с названием раздела
+  const part = (name, fn) => { try{ const f = files[name+'.json']; if(!f || !f.items) throw 0; fn(f.items); }catch(e){ throw new Error({revenue:'выручка', expenses:'расходы', stock:'склад', settings:'настройки'}[name]); } };
+  const must = ok => { if(!ok) throw 0; }, obj = s => { const o = JSON.parse(s); must(o && typeof o==='object'); return o; };
+  const byPart = (items, rx) => Object.keys(items).filter(k => rx.test(k)).map(k => [rx.exec(k), items[k]]).sort((a,b) => (+a[0][2]||0)-(+b[0][2]||0));
+  const revenue = {}, expenses = {}, elists = {s:[], k:[]}, stock = {cats:[], products:[], history:{}}, warns = [], seen = new Set();
+  part('revenue', it => { for(const k in it){ const m = /^m_(\d{4}-\d{2})$/.exec(k); if(!m) continue; const o = obj(it[k]);
+    for(const d in o){ const v = [o[d][0], o[d][1], o[d][2]||0].map(Number); must(v.every(Number.isFinite)); revenue[m[1]+'-'+d] = v; } } });
+  part('expenses', it => {
+    for(const [m,v] of byPart(it, /^e_(\d{4}-\d{2})_(\d+)$/)){ const arr = JSON.parse(v); must(Array.isArray(arr));
+      for(const r of arr){ must(Array.isArray(r) && r.length>=5); if(seen.has(r[0])) continue; seen.add(r[0]); (expenses[m[1]] = expenses[m[1]] || []).push(r); } }
+    for(const k in it) if(k.startsWith('ek_')){ const c = obj(it[k]); elists.k.push({id:k.slice(3), ...c}); }
+    if(it.elists) elists.s = (obj(it.elists).s || []).map(x => typeof x==='string' ? {n:x, a:0} : x);
+  });
+  part('stock', it => {
+    for(const k in it){ if(k.startsWith('w_p_')) stock.products.push(obj(it[k])); else if(k==='w_meta') stock.cats = obj(it[k]).cats || []; }
+    for(const [m,v] of byPart(it, /^w_h_(\d{8})(?:_(\d+))?$/)) (stock.history[m[1]] = stock.history[m[1]] || []).push(...obj(v));
+  });
+  part('settings', () => {});
+  const own = {}; elists.s.forEach(x => own[x.n] = Math.round((+x.a||0)*100));
+  for(const ym in expenses) for(const r of expenses[ym]){
+    const s = r[3]==='Выручка этого месяца' ? 'Общая выручка' : r[3], al = r[6], rev = ['Общая выручка','Наличные','Безнал','QR'].includes(s);
+    let why = '';
+    if(!rev && !(s in own)) why = 'источника нет';
+    else if(!rev){ own[s] -= Math.round(r[2]*100); if(own[s]<0) why = 'больше суммы источника'; }
+    else if(al && al.x) why = 'есть долг';
+    else if(al && !Object.keys(al).length) why = 'не указано, из какой выручки';
+    if(why) warns.push(r[1]+'.'+ym.slice(5)+'.'+ym.slice(0,4)+', '+r[2]+', '+s+': '+why);
+  }
+  const counts = {days:Object.keys(revenue).length, exp:seen.size, goods:stock.products.length};
+  return {text:JSON.stringify({v:2, revenue, stock, expenses, elists, ...(journal ? {journal} : {})}), counts, warns};
+}
+async function readCopy(call){   // все четыре файла свежими с Диска; если за это время что-то изменилось, копию не делаем
+  const files = {}; let journal;
+  try{ const r = await call('/backup', 'GET'); Object.assign(files, r.files); journal = r.journal; }
+  catch(e){ throw new Error(e && e.status===403 ? 'копию может делать только владелец' : 'данные с Диска'); }
+  let now; try{ now = (await call('/data/vers', 'GET')).vers; }catch(e){ throw new Error('проверка версий'); }
+  if(Object.keys(files).some(f => files[f].ver!==now[f])) throw new Error('данные менялись во время чтения, повторите');
+  return buildCopy(files, journal);
+}
+/*COPY_END*/
+let copyText = '', copying = false;
+async function makeCopy(){
+  if(copying) return false;
+  if(updating || !Sk.idle()){ toast('Дождитесь сохранения и обновления данных'); return false; }
+  const st = $('bstat'), say = t => { st.hidden = false; st.textContent = t; };
+  copying = true; copyText = ''; $('bdl').hidden = $('bbox').hidden = $('bgo').hidden = true; $('bsave').disabled = $('btxt').disabled = true;
+  say('⏳ Готовлю копию: читаю данные с Диска, подождите…');
+  try{
+    const c = await readCopy(apiStore.call); copyText = c.text;
+    say('✅ Копия готова.\nДней выручки: '+c.counts.days+'\nРасходов: '+c.counts.exp+'\nТоваров: '+c.counts.goods
+      +(c.warns.length ? '\n\n⚠️ Эти расходы могут не восстановиться ('+c.warns.length+'):\n'+c.warns.join('\n') : ''));
+    $('bdl').hidden = false; return true;
+  }catch(e){ say('❌ Копия не создана. Не загрузилось: '+e.message); return false; }
+  finally{ copying = false; $('bsave').disabled = $('btxt').disabled = false; }
+}
+$('bsave').onclick = makeCopy;
+function showText(){ const b = $('bbox'); b.hidden = false; b.value = copyText; $('bgo').hidden = false; }
+$('bdl').onclick = async () => {
+  const text = copyText, name = 'magazin-' + today() + '.txt';
   try{   // 1) окно «Поделиться» с файлом: можно выбрать «Сохранить в Файлы»
     const file = new File([text], name, {type:'text/plain'});
     if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); return; }
@@ -1256,14 +1393,33 @@ $('bsave').onclick = async () => {
     toast('Если файл не появился, нажмите «Показать копию текстом»');
   }catch(e){ showText(); toast('Скопируйте текст вручную'); }
 };
+let armDay = '';
+$('bauto').onclick = async () => {
+  const box = $('alist'); if(!box.hidden){ box.hidden = true; return; }
+  box.hidden = false; box.textContent = '⏳ Загружаю список…'; armDay = '';
+  try{
+    const {dates} = await apiStore.call('/backup/auto', 'GET');
+    box.innerHTML = dates.length ? dates.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).map(d => '<button class="pill" data-d="'+d+'">'+d.split('-').reverse().join('.')+'</button>').join(' ') : 'Автокопий пока нет';
+  }catch(e){ box.textContent = 'Не удалось загрузить список'; }
+};
+$('alist').onclick = async e => {
+  const b = e.target.closest('button[data-d]'); if(!b || restoring || copying) return;
+  const d = b.dataset.d, st = $('bstat'); st.hidden = false;
+  if(armDay!==d){ armDay = d; st.textContent = 'Восстановить из копии за '+d.split('-').reverse().join('.')+'? Суммы за дни из копии заменятся. Нажмите дату ещё раз.'; return; }
+  armDay = ''; st.textContent = '⏳ Загружаю копию…';
+  let text;
+  try{ const r = await apiStore.call('/backup/auto/'+d, 'GET'); text = buildCopy(r.files, r.journal).text; }
+  catch(err){ st.textContent = '❌ Копия не загрузилась, ничего не изменено'; return; }
+  await unlogged(() => restoreFrom(text));
+};
 $('bload').onclick = () => $('bfile').click();
 $('bfile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if(!f) return;
-  try{ await restoreFrom(await f.text()); }catch(err){ toast('Не удалось прочитать файл'); }
+  try{ const t = await f.text(); await unlogged(() => restoreFrom(t)); }catch(err){ toast('Не удалось прочитать файл'); }
 };
-$('btxt').onclick = () => { if($('bbox').hidden) showText(); else { $('bbox').hidden = true; $('bgo').hidden = true; } };
-$('bgo').onclick = () => restoreFrom($('bbox').value);
+$('btxt').onclick = async () => { if($('bbox').hidden){ if(await makeCopy()) showText(); } else { $('bbox').hidden = true; $('bgo').hidden = true; } };
+$('bgo').onclick = () => unlogged(() => restoreFrom($('bbox').value));
 
 /* ---------- навигация: 4 раздела внизу + меню ☰ страниц раздела ---------- */
 const SECT = {inp:'j',rep:'j',exp:'j',exnew:'j',excard:'j',tab:'t',stk:'s',prod:'s',req:'s',hist:'s',add:'s',prof:'p'};   // страница -> раздел
@@ -1298,6 +1454,10 @@ buildMenu('j','inp');
 $('qrbtn').onclick = async () => {
   qrOn = !qrOn; qrShow();
   try{ await store.set('qr', qrOn?'1':'0'); toast(qrOn?'QR включён':'QR выключен'); }catch(e){ qrOn = !qrOn; qrShow(); toast('Не удалось сохранить настройку'); }   // не сохранилось = переключатель назад
+};
+$('esbtn').onclick = async () => {
+  sumOn = !sumOn; sumShow();
+  try{ await store.set('expsum', sumOn?'1':'0'); toast(sumOn?'Расходы и остаток включены':'Расходы и остаток выключены'); }catch(e){ sumOn = !sumOn; sumShow(); toast('Не удалось сохранить настройку'); }
 };
 const escH = t => String(t).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
 /* Лимит: не больше 10 нажатий в секунду на любые кнопки. Лишние нажатия игнорируются (защита от случайных дублей и «автокликера»). */
@@ -1517,7 +1677,9 @@ async function loadExp(){
 const EXP_RAW = {};   // как куски расходов лежат в хранилище сейчас (месяц → [текст куска]): нужно, чтобы вернуть прежнее состояние при сбое
 async function saveEx(ym, ver){
   if(useApi){   // одна атомарная запись: свежий месяц с сервера + только наши добавления и удаления
-    const arr = (EX[ym] || []).slice();
+    let arr = (EX[ym] || []).slice();
+    if(myRole==='seller'){ const raw = new Map((EXP_RAW[ym] || []).flatMap(p => JSON.parse(p)).map(r => [r[0], r]));   // старые записи отправляем как на сервере
+      arr = arr.map(r => oldForSeller(ym+'-'+r[1]) && raw.get(r[0]) || r); }
     await store.saveRows('expenses.json', i => 'e_'+ym+'_'+i, new RegExp('^e_'+ym+'_\\d+$'), (EXP_RAW[ym] || []).flatMap(p => JSON.parse(p)), arr, true, ver);
     EXP_RAW[ym] = chunk(arr); EXP_PARTS[ym] = EXP_RAW[ym].length; return;
   }
@@ -1606,11 +1768,11 @@ function renderCard(){
   const el = $('excard'), k = EL.k.find(x => x.id===curK);
   if(!k){ el.innerHTML = '<button class="pill" data-x="back">Назад</button><div class="empty">Карточка не найдена</div>'; return; }
   const own = srcNames().includes(k.s), b = balOf(k.s, k), hist = recsOf(k);
-  const rows = hist.map(({r,d}) => `<div class="row"><div>${r[1]}.${d.slice(5,7)}.${d.slice(0,4)}${r[5] ? '<small>'+escH(r[5])+'</small>' : ''}</div><div class="er"><b>−${money(r[2])}</b><button class="pill" data-x="del" data-v="${escH(r[0])}">${delArmExp===r[0] ? 'Точно?' : 'Удалить'}</button></div></div>`).join('');
+  const rows = hist.map(({r,d}) => `<div class="row"><div>${r[1]}.${d.slice(5,7)}.${d.slice(0,4)}${r[5] ? '<small>'+escH(r[5])+'</small>' : ''}</div><div class="er"><b>−${money(r[2])}</b>${oldForSeller(d.slice(0,7)+'-'+r[1]) ? '' : `<button class="pill" data-x="del" data-v="${escH(r[0])}">${delArmExp===r[0] ? 'Точно?' : 'Удалить'}</button>`}</div></div>`).join('');
   el.innerHTML = `<button class="pill" data-x="back">Назад</button><h2>${escH(k.n)}</h2>`
     + `<div class="panel big"><small>Осталось · ${escH(k.s)} · ${own ? 'свой источник' : perText(k)}</small><b class="${b.left>0 ? '' : 'low'}">${money(b.left)}</b><small>${own ? 'было' : 'выручка'} ${money(b.income)} − расходы ${money(b.spent)}${capNote(b)}</small></div>`
     + `<label class="sl">Сумма расхода, ₽<input id="xa" type="number" inputmode="decimal" min="0" placeholder="0" value="${escH(xAmt)}"></label><small class="hint" id="xh" hidden></small>`
-    + `<label class="sl">Дата<input type="date" id="xd" value="${xDate}"${own || !firstTradeDay() ? '' : ' min="'+firstTradeDay()+'"'} max="${today()}"></label><label class="sl">Комментарий, необязательно<input id="xc" maxlength="100" autocomplete="off" placeholder="Например: за декабрь, чек №15" value="${escH(xCom)}"></label><button class="btn" data-x="spend">Списать</button>`
+    + `<label class="sl">Дата<input type="date" id="xd" value="${xDate}"${myRole==='seller' ? ' min="'+today()+'"' : own || !firstTradeDay() ? '' : ' min="'+firstTradeDay()+'"'} max="${today()}"></label><label class="sl">Комментарий, необязательно<input id="xc" maxlength="100" autocomplete="off" placeholder="Например: за декабрь, чек №15" value="${escH(xCom)}"></label><button class="btn" data-x="spend"${spending ? ' disabled' : ''}>${spending ? 'Списываю…' : 'Списать'}</button>`
     + `<div class="list"><h3>История · ${hist.length} шт., всего ${money(Math.round(hist.reduce((t,h) => t+h.r[2], 0)*100)/100)}</h3>${rows || '<div class="empty">Пока ничего не списано</div>'}</div>`
     + `<button class="btn ghost" data-x="kd">${delArmExp==='kd' ? 'Точно удалить? Расходы карточки тоже удалятся' : 'Удалить карточку'}</button>`;
   updHint();
@@ -1635,7 +1797,7 @@ async function spendOn(tries = 0){
   if(expBusy) return;
   let ver;
   if(useApi){ expBusy = true;
-    try{ ver = await store.ver('expenses.json'); await resync(); }catch(e){ toast('Нет свежих данных с сервера, расход не списан'); return; }
+    try{ ver = await resync(); if(ver===undefined){ ver = await store.ver('expenses.json'); await resync(); } }catch(e){ toast('Нет свежих данных с сервера, расход не списан'); return; }
     finally{ expBusy = false; } }
   if(expFail || !expReady){ toast('Расходы не загрузились, списание отключено'); return; }
   const k = EL.k.find(x => x.id===curK); if(!k) return;
@@ -1647,6 +1809,7 @@ async function spendOn(tries = 0){
     UNSENT.delete(sig); xAmt = ''; xCom = ''; toast(tries ? 'Списано' : 'Уже списано'); renderCard(); return; }
   const own = srcNames().includes(k.s), bal = balOf(k.s, k);
   if(xDate > today()){ toast('Нельзя списать будущей датой'); return; }
+  if(oldForSeller(xDate)){ toast(OLD_MSG); return; }
   const first = own ? '' : firstTradeDay();   // со своим источником начало торговли не связано
   if(first && xDate < first){ toast('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
   if(!own && k.pm!=='all' && (xDate<bal.lo || xDate>bal.hi)){ toast('Дата вне периода карточки ('+perText(k)+'). Поменяйте дату'); return; }
@@ -1667,6 +1830,15 @@ async function spendOn(tries = 0){
     UNSENT.delete(sig); xAmt = ''; xCom = ''; delArmExp = ''; toast('Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); renderCard();
   } finally { expBusy = false; }
 }
+/*TAP_START*/
+let spending = false;
+async function spendTap(){   // пока идёт списание, кнопка занята и повторное нажатие не принимается
+  if(spending) return;
+  const paint = () => { const b = $('excard').querySelector('[data-x="spend"]'); if(b){ b.disabled = spending; b.textContent = spending ? 'Списываю…' : 'Списать'; } };
+  spending = true; paint();
+  try{ await spendOn(); } finally{ spending = false; paint(); }
+}
+/*TAP_END*/
 async function onX(e){
   const b = e.target.closest('[data-x]'); if(!b) return;
   const x = b.dataset.x, v = b.dataset.v, i = +b.dataset.i;
@@ -1677,7 +1849,7 @@ async function onX(e){
   if(x==='own'){ syncNew(); nf.own = true; renderNew(); return; }
   if(x==='per'){ syncNew(); nf.pm = v; renderNew(); return; }
   if(x==='create'){ await createCard(); return; }
-  if(x==='spend'){ await spendOn(); return; }
+  if(x==='spend'){ await spendTap(); return; }
   if(x==='osd'){
     syncNew(); const nm = nf.s;
     if(EL.k.some(k => k.s===nm)){ toast('Источник используется в карточках: сначала удалите их'); return; }
@@ -1693,6 +1865,7 @@ async function onX(e){
     if(expFail || !expReady){ toast('Расходы не загрузились, удаление отключено'); return; }
     if(expBusy) return;   // идёт другая запись расходов: не пишем два набора кусков одновременно
     const ym = Object.keys(EX).find(m => EX[m].some(r => r[0]===v)); if(!ym){ renderCard(); return; }
+    if(oldForSeller(ym+'-'+EX[ym].find(r => r[0]===v)[1])){ toast(OLD_MSG); return; }
     const arr = EX[ym], idx = arr.findIndex(r => r[0]===v), [gone] = arr.splice(idx,1);
     expBusy = true;
     try{ await saveEx(ym); toast('Удалено, деньги вернулись в источник'); }catch(err){ arr.splice(idx,0,gone); toast('Не удалось удалить, запись осталась'); }
@@ -1706,6 +1879,7 @@ async function onX(e){
     if(expFail || !expReady){ toast('Расходы не загрузились, удаление отключено'); return; }
     const k = EL.k.find(y => y.id===curK); if(!k) return;
     if(expBusy) return;
+    if(recsOf(k).some(h => oldForSeller(h.ym+'-'+h.r[1]))){ toast('В карточке есть старые расходы: удалить может владелец'); return; }
     const snap = {}, gone = new Set(recsOf(k).map(h => h.ym));
     gone.forEach(ym => { snap[ym] = EX[ym].slice(); EX[ym] = EX[ym].filter(r => !(r[4]===k.n && nrm(r[3])===k.s)); });
     expBusy = true;
@@ -1730,7 +1904,7 @@ $('excard').onchange = e => { if(e.target.id==='xd' && e.target.value){ xDate = 
 const expDump = () => { const o = {}; for(const ym in EX) if(EX[ym].length) o[ym] = EX[ym]; return o; };
 async function mergeExp(j){   // из копии: расходы, карточки и свои источники; одинаковые id и карточки не дублируются. Возвращает {added, rejected}
   const snapEx = {}; for(const m in EX) snapEx[m] = EX[m].slice(); const snapS = EL.s.slice(), snapK = EL.k.slice();   // снимок: при сбое возвращаем всё как было
-  let added = 0, rejected = 0; const months = new Set(), ex = j.expenses && typeof j.expenses==='object' ? j.expenses : {}, fresh = [], newRecs = [];
+  let added = 0, rejected = 0; const skipped = [], months = new Set(), ex = j.expenses && typeof j.expenses==='object' ? j.expenses : {}, fresh = [], newRecs = [];
   const L = j.elists && typeof j.elists==='object' ? j.elists : null; let ownAdded = false;
   if(L && Array.isArray(L.s)) L.s.forEach(y => {   // свои источники: сначала они, чтобы расходы на них можно было проверить
     const n = typeof y==='string' ? y : y && y.n, a = y && +y.a>0 && +y.a<=MAXSUM ? r2(+y.a) : 0;
@@ -1743,31 +1917,36 @@ async function mergeExp(j){   // из копии: расходы, карточк
   });
   const known = new Set([...SRC0, 'QR', ...srcNames()]), allIds = new Set(), dim = ym => new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
   for(const m in EX) for(const r of EX[m]) allIds.add(r[0]);
+  const no = (ym, r, why) => { rejected++; skipped.push(Array.isArray(r) ? r[1]+'.'+ym.slice(5)+'.'+ym.slice(0,4)+', '+r[2]+', '+r[3]+': '+why : ym+': '+why); };
+  const clean = r => Array.isArray(r) && r[6] && Object.keys(r[6]).length && !r[6].x ? 0 : 1, queue = [];   // сначала записи с целой раскладкой, чтобы пересчёт не забрал их деньги
   let fr = cellFree(); const ownLeft = {};   // свободные деньги по ячейкам и остатки своих источников: пополняем по ходу, чтобы импорт не ушёл в минус
   for(const ym in ex){
-    if(!/^\d{4}-\d{2}$/.test(ym) || !(+ym.slice(5)>=1 && +ym.slice(5)<=12) || !Array.isArray(ex[ym])) continue;
-    const have = EX[ym] = EX[ym] || [];
-    for(const r of ex[ym]){
-      if(!Array.isArray(r) || r.length<5) continue;
+    if(!/^\d{4}-\d{2}$/.test(ym) || !(+ym.slice(5)>=1 && +ym.slice(5)<=12) || !Array.isArray(ex[ym])){ no(ym, null, 'повреждённый месяц'); continue; }
+    for(const r of ex[ym]) queue.push([ym, r]);
+  }
+  queue.sort((a,b) => clean(a[1])-clean(b[1]));
+  {
+    for(const [ym,r] of queue){
+      if(!Array.isArray(r) || r.length<5){ no(ym, null, 'повреждённая запись'); continue; }
+      const have = EX[ym] = EX[ym] || [];
       const [id,dd,amt,src,cat,com] = r, a2 = typeof amt==='number' || (typeof amt==='string' && amt.trim()!=='') ? r2(+amt) : NaN;
       if(typeof id!=='string' || !id || allIds.has(id)) continue;   // повтор той же копии: запись с таким id уже есть
-      if(!/^\d{2}$/.test(String(dd)) || +dd<1 || +dd>dim(ym) || !(a2>0) || a2>MAXSUM || typeof src!=='string' || typeof cat!=='string' || !known.has(nrm(src.slice(0,30)))){ rejected++; continue; }   // повреждённая запись: не добавляем молча
+      if(!/^\d{2}$/.test(String(dd)) || +dd<1 || +dd>dim(ym) || !(a2>0) || a2>MAXSUM || typeof src!=='string' || typeof cat!=='string' || !known.has(nrm(src.slice(0,30)))){ no(ym, r, 'повреждена или нет источника'); continue; }   // повреждённая запись: не добавляем молча
       const sn = nrm(src.slice(0,30)), own = srcNames().includes(sn);
-      if(own){ if(!(sn in ownLeft)) ownLeft[sn] = balOf(sn, null).left; if(a2 > ownLeft[sn] + 1e-9){ rejected++; continue; } ownLeft[sn] = r2(ownLeft[sn]-a2); }
+      if(own){ if(!(sn in ownLeft)) ownLeft[sn] = balOf(sn, null).left; if(a2 > ownLeft[sn] + 1e-9){ no(ym, r, 'больше суммы источника'); continue; } ownLeft[sn] = r2(ownLeft[sn]-a2); }
       const al0 = r[6], chs = REVCH[sn] || []; let al = null;
-      if(own){ if(al0!==undefined && al0!==null && !(typeof al0==='object' && !Array.isArray(al0) && !Object.keys(al0).length)){ rejected++; continue; } }   // у своего источника раскладки по выручке быть не может
+      if(own){ if(al0!==undefined && al0!==null && !(typeof al0==='object' && !Array.isArray(al0) && !Object.keys(al0).length)){ no(ym, r, 'неверная запись'); continue; } }   // у своего источника раскладки по выручке быть не может
       else if(al0!==undefined && al0!==null){   // раскладка есть: она должна быть верной целиком, иначе запись не импортируем (не «чиним» молча)
         const e = typeof al0==='object' && !Array.isArray(al0) ? Object.entries(al0) : [];
         const okAl = e.length>0 && e.every(([k2,v2]) => { const [m2,x2] = k2.split('|'); return /^\d{4}-(0[1-9]|1[0-2])\|[cnq]$/.test(k2) && chs.includes(x2) && Number.isInteger(v2) && v2>0 && !!fr[m2]; })   // канал должен принадлежать источнику расхода: нал только с «Наличные»/«Общая», и т.д.
           && e.reduce((t,[,v2]) => t+v2, 0)===toC(a2) && e.every(([k2,v2]) => { const [m2,x2] = k2.split('|'); return fr[m2][x2] >= v2; });
-        if(!okAl){ rejected++; continue; }
-        al = Object.fromEntries(e); for(const [k2,v2] of e){ const [m2,x2] = k2.split('|'); fr[m2][x2] -= v2; }
+        if(okAl){ al = Object.fromEntries(e); for(const [k2,v2] of e){ const [m2,x2] = k2.split('|'); fr[m2][x2] -= v2; } }
       }
-      if(!own && !al){   // раскладки нет (старые копии): считаем сами, по одной записи; если денег не хватает, запись не добавляем (долг из импорта не допускаем)
+      if(!own && !al){   // раскладки нет или она с долгом/неверная: считаем сами, по одной записи; если денег не хватает, запись не добавляем (долг из импорта не допускаем)
         const kc = EL.k.find(c => c.n===cat.slice(0,30) && c.s===sn), d = ym+'-'+String(dd); let [lo,hi] = kc ? perRange(kc) : ['0000-00-00','9999-99-99'];
         if(d<lo || d>hi){ lo = ym+'-01'; hi = ym+'-31'; }
         const trial = JSON.parse(JSON.stringify(fr)), got = allocate(sn, lo, hi, toC(a2), trial);
-        if(got.x){ rejected++; continue; }
+        if(got.x){ no(ym, r, 'не хватает выручки'); continue; }
         fr = trial; al = got;
       }
       const rec = [id, String(dd), a2, src.slice(0,30), cat.slice(0,30), typeof com==='string' ? com.slice(0,100) : '', ...(al ? [al] : [])];
@@ -1789,9 +1968,45 @@ async function mergeExp(j){   // из копии: расходы, карточк
     catch(e2){ expFail = true; toast('Не удалось откатить импорт расходов. Перезапустите приложение'); }
     throw e;
   }
-  return {added, rejected};
+  return {added, rejected, skipped};
 }
 
+/*JOURNAL_START*/
+function jText(e){   // запись журнала словами
+  const num = x => Number(x||0).toLocaleString('ru-RU'), date = d => d ? d.slice(8)+'.'+d.slice(5,7)+'.'+d.slice(0,4) : '';
+  if(e.a==='revenue'){ const m = v => v ? 'нал '+num(v[0])+', безнал '+num(v[1])+(v[2] ? ', QR '+num(v[2]) : '') : 'нет';
+    return (!e.was ? 'Добавил выручку' : !e.now ? 'Удалил выручку' : 'Изменил выручку')+' за '+date(e.day)+': '+(e.now ? m(e.now) : '')+(e.was ? ' (было '+m(e.was)+')' : ''); }
+  if(e.a==='expense') return ({add:'Расход', del:'Снял расход', edit:'Изменил расход'})[e.op]+' за '+date(e.day)+': '+num(e.sum)+(e.was!==undefined ? ' (было '+num(e.was)+')' : '')+', '+[e.src, e.name, e.com].filter(Boolean).join(', ');
+  if(e.a==='stock'){ const q = num(e.n)+' '+e.u;
+    const t = {s:'Продали '+e.name+': '+q, o:'Списали '+e.name+': '+q, i:'Приход '+e.name+': '+q, k:'Пересчёт '+e.name+': было '+num(e.was)+', стало '+q,
+      q:'Изменён остаток '+e.name+': было '+num(e.was)+', стало '+q, n:'Новый товар '+e.name+', остаток '+q, e:'Изменил товар '+e.name, d:'Удалил товар '+e.name,
+      c:'Новая категория '+e.name, r:'Переименовал категорию в '+e.name, x:'Удалил категорию '+e.name}[e.t] || e.name;
+    return (e.undo ? 'Отмена (' + date(e.day) + '): ' : '') + t; }
+  return 'Изменение данных';
+}
+/*JOURNAL_END*/
+let jrows = [], jshown = 0, jreq = 0;
+function jDraw(more){
+  if(more) jshown += 100;
+  const when = ts => new Intl.DateTimeFormat('ru-RU', {timeZone:shopTz||undefined, day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}).format(new Date(ts*1000));
+  $('jlist').innerHTML = jrows.slice(0, jshown).map(e => `<div class="row"><div>${escH(jText(e))}<small>${when(e.ts)} <span class="jwho">${escH(e.who)}</span></small></div></div>`).join('')
+    + (jrows.length>jshown ? '<button class="btn ghost w" id="jmore">Показать ещё</button>' : '') || '<div class="empty">Записей нет</div>';
+  if($('jmore')) $('jmore').onclick = () => jDraw(true);
+}
+async function jLoad(path){
+  const n = ++jreq; $('jlist').innerHTML = '<div class="empty">Загрузка…</div>';
+  try{ const r = await apiStore.call(path, 'GET'); return n===jreq ? r : null; }
+  catch(e){ if(n===jreq) $('jlist').innerHTML = '<div class="empty">Не удалось загрузить журнал</div>'; return null; }
+}
+async function jMonth(){ const r = await jLoad('/journal/'+$('jm').value); if(!r) return; jrows = r.entries; jshown = 100; jDraw(); }
+$('jopen').onclick = async () => {
+  if(!useApi){ toast('Журнал работает только с сервером'); return; }
+  const r = await jLoad('/journal'); if(!r) return;
+  if(!r.months.length){ $('jm').hidden = true; jrows = []; jDraw(); return; }
+  $('jm').innerHTML = r.months.map(m => `<option value="${m}">${m.slice(5)}.${m.slice(0,4)}</option>`).join(''); $('jm').hidden = false;
+  await jMonth();
+};
+$('jm').onchange = jMonth;
 /*MIG_START*/
 /* Разовый перенос из облака Telegram на сервер. Только добавляет то, чего на сервере нет; из облака ничего не удаляет. */
 const MIG_RX = /^(m_\d{4}-\d{2}|e_\d{4}-\d{2}_\d+|ek_[A-Za-z0-9_.-]{1,80}|elists|w_[A-Za-z0-9_.-]{1,100}|qr|cfg)$/;
@@ -1844,7 +2059,7 @@ function offerMigration(){
       if(yes) $('migyes').onclick = async () => {
         box.textContent = 'Переношу данные, не закрывайте приложение…';
         try{
-          const skipped = await migrate(src, store, flag);
+          const skipped = await unlogged(() => migrate(src, store, flag));
           show('Перенос завершён. Облако Telegram не изменено.' + (skipped.length ? ' Не перенесено записей: ' + skipped.length + ' (на сервере уже есть свои данные).' : ''));
         }catch(e){ show('Перенос не завершён: ' + esc0(e.message) + ' Данные в облаке целы.', 'Повторить'); }
       };
@@ -1865,7 +2080,7 @@ const note = t => { copyNote = t; showWarn(); };
 for(const id of ['c','n','q']) $(id).addEventListener('input', () => typed = true);
 document.addEventListener('click', e => {   // пока на экране копия: можно только смотреть и вносить выручку
   if(!updating) return;
-  const t = e.target.closest('#save,#del,#bgo,#qrbtn,[data-x],[data-s]'); if(!t) return;
+  const t = e.target.closest('#save,#del,#bgo,#qrbtn,#esbtn,[data-x],[data-s]'); if(!t) return;
   if(t.id==='save'){ const o = data[date]; if(date.slice(0,7)>=firstMonth() && !(o && ['c','n','q'].some(x => !$(x).closest('[hidden]') && +$(x).value<o[x]))){ typed = false; return; } }
   else if(t.dataset.x && !['del','spend','kd','create','osd'].includes(t.dataset.x)) return;
   else if(t.dataset.s && !['mv','count','save','del','dcat','cat','ren'].includes(t.dataset.s)) return;
@@ -1907,14 +2122,15 @@ if(cache){
 const Sk=(()=>{
 let P={},meta={cats:[],seq:1},H={},fail=false,ready=false,page='stk',cur=null,mode='',arm='',per=1,day='',find='',q=Promise.resolve();
 const esc=s=>String(s).replace(/[&<>"]/g,x=>'&#'+x.charCodeAt(0)+';'),r=x=>Math.round(x*1000)/1000,f=x=>x.toLocaleString('ru-RU'),num=s=>+String(s).trim().replace(',','.');
-const ymd=d=>iso(d).replace(/-/g,''),ago=n=>{const d=new Date();d.setDate(d.getDate()-n);return ymd(d)},size=s=>new TextEncoder().encode(s).length;
+const ymd=d=>iso(d).replace(/-/g,''),ago=n=>{const d=new Date(today()+'T12:00');d.setDate(d.getDate()-n);return ymd(d)},size=s=>new TextEncoder().encode(s).length;
 const list=()=>Object.values(P).filter(p=>!p.a).sort((a,b)=>a.id-b.id),need=()=>list().filter(p=>p.q<p.min),names={s:'Продали',o:'Списали',i:'Приход'};
+let AR={},AM={},used=[];   // архив истории: дни, состояние загрузки месяцев, товары с операциями в архиве
 let gen=0,pending=0,HB={},grp='',broke=0,done='',busy=false,snap=null;
 const ok=t=>{if(useApi)done=t;else toast(t)};   // «сохранено» только после ответа сервера
 const take=()=>JSON.stringify({P,meta,H,HB});
 const failW=async e=>{broke++;gen++;toast(e&&(e.conflict||e.old)?e.message:e&&e.net&&LINK_MSG[link]||'Не удалось сохранить на складе');
  if(!useApi||(e&&e.conflict)||!snap)return reset();({P,meta,H,HB}=JSON.parse(snap));draw()};   // без сети возвращаем как было
-const reset=async quiet=>{P={};meta={cats:[],seq:1};H={};HB={};fail=false;ready=false;await load(quiet)};
+const reset=async quiet=>{P={};meta={cats:[],seq:1};H={};HB={};fail=false;ready=false;AR={};AM={};used=[];await load(quiet)};
 const write=fn=>{const g=gen,t=grp;pending++;q=q.then(async()=>{if(g!==gen)return;if(useApi)store.tag(t);const w=fn();if(useApi)store.tag('');await w;if(useApi&&pending===1&&store.stale){store.stale=false;await reset()}})
  .catch(failW).finally(()=>pending--)};
 const act=run=>{if(!useApi)return run();const t=grp=newOpId();store.begin(t);try{return run()}finally{grp='';const g=gen;q=q.then(()=>g===gen?store.end(t):store.end(t).catch(()=>{})).catch(failW)}};   // одно нажатие = одна операция
@@ -1930,19 +2146,22 @@ const newPid=()=>{let id=Date.now()*1000+crypto.getRandomValues(new Uint32Array(
 // строка истории: [время, товар, тип, число, было (только пересчёт, иначе null), id операции]; у старых строк id нет
 const newOpId=()=>Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint32Array(2)),x=>x.toString(36)).join('');
 const addOp=(p,id=newOpId())=>{p.ops=[...(p.ops||[]),id].slice(-50)};   // какие операции уже учтены в остатке
-function log(id,t,n,old){const now=new Date(),d=ymd(now);(H[d]=H[d]||[]).push([now.toTimeString().slice(0,5).replace(':',''),id,t,n,old===undefined?null:old,newOpId()]);saveH(d)}
+function log(id,t,n,old){const d=today().replace(/-/g,''),hm=new Intl.DateTimeFormat('ru-RU',{timeZone:shopTz||undefined,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(nowDate()).replace(':','');(H[d]=H[d]||[]).push([hm,id,t,n,old===undefined?null:old,newOpId()]);saveH(d)}
 async function load(quiet){try{const all=(await store.keys()).filter(k=>k.startsWith('w_'));
-  const v=all.length?await store.get(all):{},limit=ago(45);
+  const v=all.length?await store.get(all):{};
   all.sort((a,b)=>(+(a.split('_')[3]||1))-(+(b.split('_')[3]||1)));
-  for(const k of all){if(k.startsWith('w_h_')){const d=k.split('_')[2];if(d<limit){if(!updating&&myRole!=='accountant')write(()=>store.del(k));continue}(H[d]=H[d]||[]).push(...JSON.parse(v[k]))}
+  for(const k of all){if(k.startsWith('w_h_')){const d=k.split('_')[2];(H[d]=H[d]||[]).push(...JSON.parse(v[k]))}
    else if(k==='w_meta')meta=JSON.parse(v[k]);else{const p=JSON.parse(v[k]);P[p.id]=p}}
  for(const d in H)HB[d]=H[d].slice();
+  if(useApi)try{used=(await apiStore.call('/data/history','GET')).used||[]}catch(e){}
  }catch(e){fail=true}ready=true;if(!quiet)draw()}
+// месяц архива читаем с сервера только когда выбрали старую дату
+async function older(ym){const g=A;AM[ym]='load';try{const it=(await apiStore.call('/data/history/'+ym,'GET')).items;if(g!==A)return;for(const k in it)AR[k.slice(4)]=JSON.parse(it[k]);AM[ym]='ok'}catch(e){if(g!==A)return;AM[ym]='bad'}if(page==='hist')draw()}
 const btn=(a,t,v='',c='btn ghost w')=>`<button class="${c}" data-s="${a}" data-v="${esc(v)}">${t}</button>`;
 const inp=(id,t,v='',m='decimal',ph='')=>`<label class="sl">${t}<input id="${id}" inputmode="${m}" value="${esc(v)}"${ph?` placeholder="${ph}"`:''}></label>`;
 const sel=(id,t,a,v,dis)=>`<label class="sl">${t}<select id="${id}"${dis?' disabled':''}>${a.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
 // единицу можно менять только у «чистого» товара: без остатка и без операций, где она показана (иначе старые остатки и история покажутся в других единицах)
-const unitLocked=p=>p.q>0||Object.values(H).some(day=>day.some(e=>String(e[1])===String(p.id)&&(['s','o','i','k'].includes(e[2])||(e[2]==='n'&&e[3]>0))));
+const unitLocked=p=>p.q>0||used.includes(String(p.id))||Object.values(H).some(day=>day.some(e=>String(e[1])===String(p.id)&&(['s','o','i','k'].includes(e[2])||(e[2]==='n'&&e[3]>0))));
 const quick=p=>p.quick&&p.quick.length?p.quick:p.u==='кг'?[.2,.5,1]:[1,2,5];
 function form(p){return (mode==='new'?'<h2>Новый товар</h2><small class="hint">Создаёт новую карточку на складе. Чтобы пополнить остаток уже существующего товара, откройте его в «Остатки» и нажмите «Приход».</small>':'<h2>Изменить товар</h2>')+inp('pn','Название',p.n||'','text')+sel('pc','Категория',meta.cats,p.c)+sel('pu','Единица измерения',['шт','кг','уп','л'],p.u,mode==='edit'&&unitLocked(p))+(mode==='edit'&&unitLocked(p)?'<small class="hint">Единицу нельзя менять, пока у товара есть остаток или история операций. Нужна другая единица: создайте новый товар.</small>':'')+
  (mode==='new'?inp('pq','Сколько сейчас на складе (начальный остаток)','','decimal','0'):'')+inp('pmin','Минимум: когда пора заказывать',p.min??'','decimal','0')+inp('pmax','Максимум: сколько держать на складе',p.max??'')+
@@ -1956,11 +2175,12 @@ const views={
   inp('amt','Количество, '+p.u,'','decimal','0')+'<small class="hint">Введите число и выберите действие: «Приход» прибавляет к остатку, «Продали» и «Списать» убавляют, «Пересчёт» заменяет остаток этим числом.</small>'+`<div class="strip">${quick(p).map(n=>btn('q',f(n),n,'pill')).join('')}</div>`+btn('mv','Продали (убрать со склада)','s','btn')+btn('mv','Списать (брак, потери)','o')+btn('mv','Приход (пополнить склад)','i')+btn('count','Пересчёт (число станет остатком)')+btn('edit','Изменить товар')+btn('del',arm==='del'?'Точно удалить?':'Удалить товар')},
  req(){const l=need();return '<h2>Заявка</h2>'+(l.length?l.map(p=>`<div class="panel big"><b class="nm">${esc(p.n)}</b><small>Осталось ${f(p.q)}, заказать ${f(r(p.max-p.q))} ${p.u}</small>${inp('rc'+p.id,'Привезли',f(r(p.max-p.q)))}${btn('acc','Принять поставку',p.id)}</div>`).join('')+btn('copy','Скопировать заявку','','btn')+'<textarea class="find" id="out" rows="5" hidden></textarea>':'<div class="empty">Всего хватает.</div>')},
  hist(){const from=day?day.replace(/-/g,''):ago(per-1),to=day?from:ago(0),rows=[],sum={};
-  Object.keys(H).sort().reverse().forEach(d=>{if(d>=from&&d<=to)for(let i=H[d].length-1;i>=0;i--)rows.push([d,i,H[d][i]])});
+  let note='';if(useApi&&day&&from<ago(30)){const ym=day.slice(0,7);if(!AM[ym])older(ym);if(AM[ym]!=='ok')note=AM[ym]==='bad'?'Не удалось загрузить старую историю. Выберите дату ещё раз':'Загружаю старую историю…'}
+  const all={...AR,...H};Object.keys(all).sort().reverse().forEach(d=>{if(d>=from&&d<=to)for(let i=all[d].length-1;i>=0;i--)rows.push([d,i,all[d][i]])});
   rows.forEach(([, ,e])=>{if(names[e[2]]&&P[e[1]]){const k=e[2]+P[e[1]].u;sum[k]=r((sum[k]||0)+e[3])}});
-  return '<h2>История</h2><div class="strip">'+[[1,'Сегодня'],[7,'Неделя'],[30,'Месяц']].map(([n,t])=>btn('per',t,n,'pill'+(!day&&per===n?' cur':''))).join('')+`<input type="date" class="pill${day?' cur':''}" id="hd" value="${day||iso(new Date())}"></div><div class="panel big">${Object.entries(names).map(([k,t])=>`<small>${t}: ${['шт','кг','уп','л'].filter(u=>sum[k+u]).map(u=>f(sum[k+u])+' '+u).join(', ')||'0'}</small>`).join('')}</div>`+
+  return '<h2>История</h2><div class="strip">'+[[1,'Сегодня'],[7,'Неделя'],[30,'Месяц']].map(([n,t])=>btn('per',t,n,'pill'+(!day&&per===n?' cur':''))).join('')+`<input type="date" class="pill${day?' cur':''}" id="hd" value="${day||today()}"></div><div class="panel big">${Object.entries(names).map(([k,t])=>`<small>${t}: ${['шт','кг','уп','л'].filter(u=>sum[k+u]).map(u=>f(sum[k+u])+' '+u).join(', ')||'0'}</small>`).join('')}</div>`+
   (rows.map(([d,i,e])=>{const [t,id,type,n,old]=e,p=P[id],u=p?p.u:'';const text=names[type]?names[type].toLowerCase()+' '+f(n)+' '+u:type==='k'?`пересчёт: было ${f(old)}, стало ${f(n)} ${u}`:{n:'новый товар, остаток '+f(n)+' '+u,e:'товар изменён',d:'товар удалён',c:'новая категория',r:'категория переименована',x:'категория удалена'}[type];
-   return `<div class="row"><div>${esc(p?p.n:id)}<small>${d.slice(6)}.${d.slice(4,6)} ${t.slice(0,2)}:${t.slice(2)}, ${text}</small></div>${names[type]&&p&&!p.a?btn('undo','Отменить',d+':'+i,'pill'):''}</div>`}).join('')||'<div class="empty">Записей нет</div>')},
+   return `<div class="row"><div>${esc(p?p.n:id)}<small>${d.slice(6)}.${d.slice(4,6)} ${t.slice(0,2)}:${t.slice(2)}, ${text}</small></div>${names[type]&&H[d]&&p&&!p.a&&!(myRole==='seller'&&d!==ago(0))?btn('undo','Отменить',d+':'+i,'pill'):''}</div>`}).join('')||`<div class="empty">${note||'Записей нет'}</div>`)},
  add(){if(mode==='new')return btn('list','Назад','','pill')+form({});
   return '<h2>Новый товар</h2><small class="hint">Создаёт новую карточку на складе. Чтобы пополнить остаток уже существующего товара, откройте его в «Остатки» и нажмите «Приход».</small>'+(meta.cats.length?btn('new','Создать новый товар','','btn'):'<small class="hint">Сначала добавьте категорию ниже.</small>')+'<h2>Новая категория</h2>'+inp('cn','Название категории','','text')+btn('cat','Добавить категорию')+(meta.cats.length?'<h2>Ваши категории</h2>':'')+
   meta.cats.map((c,i)=>`<div class="panel big">${inp('c'+i,'Категория',c,'text')}<div class="strip">${btn('ren','Переименовать',i,'pill')}${list().some(p=>p.c===c)?'':btn('dcat',arm==='c'+i?'Точно удалить?':'Удалить',i,'pill')}</div></div>`).join('')}};
@@ -1988,7 +2208,7 @@ const A={
  ren:v=>{const i=+v,old=meta.cats[i],n=val('c'+i);if(!n||dup(n,i)){toast(n?'Такая категория уже есть':'Напишите название');return 1}meta.cats[i]=n;Object.values(P).forEach(p=>{if(p.c===old){p.c=n;saveP(p)}});saveM();log(n,'r',0);ok('Сохранено')},
  dcat:v=>{if(arm!=='c'+v){arm='c'+v;return}log(meta.cats[v],'x',0);meta.cats.splice(v,1);saveM()},
  per:v=>{per=+v;day=''},
- undo:v=>{const [d,i]=v.split(':'),e=H[d][i],p=P[e[1]];if(Object.keys(H).some(k=>H[k].some((x,j)=>x[2]==='k'&&x[1]===e[1]&&(k>d||k===d&&j>+i)))){toast('После этой записи был пересчёт');return 1}
+ undo:v=>{const [d,i]=v.split(':'),e=H[d][i],p=P[e[1]];if(myRole==='seller'&&d!==ago(0)){toast(OLD_MSG);return 1}if(Object.keys(H).some(k=>H[k].some((x,j)=>x[2]==='k'&&x[1]===e[1]&&(k>d||k===d&&j>+i)))){toast('После этой записи был пересчёт');return 1}
   const n=r(e[2]==='i'?p.q-e[3]:p.q+e[3]);if(n<0){toast('Этот приход уже израсходован');return 1}p.q=n;addOp(p,e[5]?'u:'+e[5]:undefined);saveP(p);H[d].splice(+i,1);saveH(d);ok('Отменено')},
  copy:()=>{const t='Заявка:\n'+need().map(p=>p.n+': '+f(r(p.max-p.q))+' '+p.u).join('\n'),manual=()=>{$('out').hidden=false;$('out').value=t;$('out').select()};Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>toast('Скопировано'),manual);return 1}};
 ['stk','prod','req','hist','add'].forEach(id=>{const el=$(id);
@@ -2005,7 +2225,7 @@ const A={
   }finally{busy=false;snap=null}};
  el.oninput=e=>{if(e.target.id==='find'){find=e.target.value;filter()}};
  el.onfocusin=e=>{const t=e.target;if(t.tagName==='INPUT'&&['decimal','numeric'].includes(t.inputMode)&&t.value!=='')setTimeout(()=>{try{t.setSelectionRange(0,t.value.length)}catch(x){}},0)};
- el.onchange=e=>{if(e.target.id==='hd'){day=e.target.value;draw()}}});
+ el.onchange=e=>{if(e.target.id==='hd'){day=e.target.value;for(const k in AM)if(AM[k]==='bad')delete AM[k];draw()}}});
 const dump=()=>ready&&!fail?{cats:meta.cats,products:Object.values(P),history:H}:null;
 async function merge(st){ // st: копия v2 или старый склад {P,C}
  if(useApi){await q;await reset(true)}
@@ -2018,7 +2238,7 @@ async function merge(st){ // st: копия v2 или старый склад {P
   const same=Object.values(P).find(p=>p.n.toLowerCase()===x.n.toLowerCase()&&!p.a===!x.a),id=same?same.id:newPid();
   P[id]={id,n:x.n,c:addCat(String(x.c||'Без категории')),u:x.u,q:n0(x.q),min:n0(x.min),max:n0(x.max),quick:Array.isArray(x.quick)?x.quick.map(n0).filter(v=>v>0):[],...(x.a?{a:1}:{}),ops:P[id]&&P[id].ops};addOp(P[id]);
   if(x.id!==undefined)ids[x.id]=id;saveP(P[id])}
- for(const d in st.history||{}){if(!/^\d{8}$/.test(d)||d<ago(45))continue;
+ for(const d in st.history||{}){if(!/^\d{8}$/.test(d))continue;
   for(const e of st.history[d]){if(!Array.isArray(e)||!/^\d{4}$/.test(e[0])||!/^[soiknedcrx]$/.test(e[2]))continue;
    const op=typeof e[5]==='string'?e[5]:'',row=[e[0],ids[e[1]]??String(e[1]),e[2],n0(e[3]),...(op?[e[4]===null?null:n0(e[4]),op]:e.length>4?[n0(e[4])]:[])],day=H[d]=H[d]||[];
    if(!day.some(o=>op?o[5]===op:JSON.stringify(o)===JSON.stringify(row))){day.push(row);days.add(d)}}}
@@ -2096,7 +2316,7 @@ skFirst = boot.then(() => Sk.load());
   };
   document.addEventListener('click', e => {
     if(myRole!=='accountant') return;
-    const t = e.target.closest('#bgo,#qrbtn,[data-x],[data-s]'); if(!t) return;
+    const t = e.target.closest('#bgo,#qrbtn,#esbtn,[data-x],[data-s]'); if(!t) return;
     if(t.dataset.x && !['del','spend','kd','create','osd'].includes(t.dataset.x)) return;
     if(t.dataset.s && !['mv','count','save','del','dcat','cat','ren','acc','undo'].includes(t.dataset.s)) return;
     e.stopImmediatePropagation(); e.preventDefault(); toast('Только просмотр');
@@ -2134,7 +2354,7 @@ if(useApi) (() => {
         idle: () => !expBusy && !apiStore.active && !store.saving() && Sk.idle()});
     }catch(x){ bye.hidden = true; return toast(x.message); }
     try{ tg.disableClosingConfirmation(); }catch(x){}
-    bye.textContent = 'Вы вышли.\n\nЧтобы войти в другой магазин или снова в этот:\n1. Возьмите ключ у владельца или администратора.\n2. Отправьте боту /key.\n3. Введите ключ, логин и пароль.\n4. Нажмите «Открыть».\n\n';
+    bye.textContent = 'Вы вышли.\n\nЧтобы войти снова, закройте приложение и откройте его.\n\n';
     const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Закрыть'; b.onclick = () => tg.close(); bye.appendChild(b);
   };
   start();
