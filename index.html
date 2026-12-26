@@ -275,8 +275,72 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 .sw.on{background:var(--grad)}.sw.on::after{left:23px}
 .hintc{color:var(--hint);padding:16px 18px;font-size:15px;white-space:normal}
 </style>
+<style id="splash-css">
+#splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#050507;transition:opacity .35s}
+#splash.hide{opacity:0;pointer-events:none}
+#splash svg{width:min(62vw,280px);height:auto;overflow:visible}
+#splash .roof{animation:sp-drop .5s cubic-bezier(.3,1.5,.5,1) both}
+#splash .r2{animation-delay:.08s}#splash .r3{animation-delay:.16s}
+#splash .wall{stroke-dasharray:100;animation:sp-draw .7s .15s ease-out both}
+#splash .bar{transform-box:fill-box;transform-origin:bottom;animation:sp-grow .4s cubic-bezier(.3,1.4,.5,1) both}
+#splash .b1{animation-delay:.55s}#splash .b2{animation-delay:.68s}#splash .b3{animation-delay:.81s}
+#splash .line{stroke-dasharray:100;animation:sp-draw .45s .95s ease-out both}
+#splash .head{animation:sp-pop .25s 1.3s both;transform-box:fill-box;transform-origin:center}
+@keyframes sp-drop{from{opacity:0;transform:translateY(-70px)}}
+@keyframes sp-draw{from{stroke-dashoffset:100;opacity:0}1%{opacity:1}to{stroke-dashoffset:0}}
+@keyframes sp-grow{from{transform:scaleY(0)}}
+@keyframes sp-pop{from{opacity:0;transform:scale(.3)}}
+@media (prefers-reduced-motion:reduce){#splash *{animation:none!important}}
+/* светлая тема: белый фон, белые части логотипа становятся тёмно-синими */
+#splash.light{background:#fff}
+#splash.light #sp-w stop:first-child,#splash.light #sp-r stop:first-child{stop-color:#16214a}
+#splash.light #sp-w stop:last-child,#splash.light #sp-r stop:last-child{stop-color:#34478c}
+#splash.light .line{stroke:#16214a}
+#splash.light .head{fill:#16214a;stroke:#16214a}
+</style>
+<style id="motion-css">
+/* Анимации в стиле iOS. Только оформление, логику не меняют. */
+@media (prefers-reduced-motion:no-preference){
+  main,.hd{--spring:cubic-bezier(.34,1.56,.64,1)}
+  body{overflow-x:clip}
+  #toast{transition:transform .25s cubic-bezier(.34,1.56,.64,1),opacity .2s ease-out}
+  .sw::after{transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+  .sw.on::after{left:3px;transform:translateX(20px)}
+}
+@media (prefers-reduced-motion:reduce){ #toast,.sw,.sw::after,.nav i{transition:none} }
+</style>
 </head>
 <body>
+<div id="splash" role="img" aria-label="Магазин Про">
+<svg viewBox="252 286 750 680">
+  <defs>
+    <linearGradient id="sp-w" x1="0" y1="0" x2="1" y2="1"><stop offset=".45" stop-color="#eef2fd"/><stop offset="1" stop-color="#9dbdfc"/></linearGradient>
+    <linearGradient id="sp-r" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#f1f4fd"/><stop offset="1" stop-color="#a9c5fc"/></linearGradient>
+    <linearGradient id="sp-b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6aa9fc"/><stop offset="1" stop-color="#2a60f8"/></linearGradient>
+  </defs>
+  <g class="logo">
+    <path class="wall" pathLength="100" d="M364.5 581V826Q364.5 908 446 908H808Q890 908 890 826V581" fill="none" stroke="url(#sp-w)" stroke-width="75"/>
+    <path class="roof r1" fill="url(#sp-r)" d="M434 306H508Q518 306 514 316L445 505C430 540 400 558 360 558C310 558 273 525 273 484Q273 468 285 453L383 333Q405 306 434 306Z"/>
+    <path class="roof r2" fill="url(#sp-b)" d="M556 306H698Q710 306 714 316L766 468Q770 480 770 494C768 530 740 557 705 557H547C512 557 485 530 484 494Q483 480 488 468L541 316Q545 306 556 306Z"/>
+    <path class="roof r3" fill="url(#sp-r)" d="M820 306H746Q736 306 740 316L809 505C824 540 854 558 894 558C944 558 980 525 980 484Q980 468 968 453L871 333Q849 306 820 306Z"/>
+    <rect class="bar b1" fill="url(#sp-b)" x="454" y="781" width="98" height="77" rx="18"/>
+    <rect class="bar b2" fill="url(#sp-b)" x="580" y="747" width="99" height="111" rx="18"/>
+    <rect class="bar b3" fill="url(#sp-b)" x="707" y="701" width="99" height="157" rx="18"/>
+    <path class="line" pathLength="100" d="M480 734C600 715 690 680 766 627" fill="none" stroke="#eef2fd" stroke-width="34" stroke-linecap="round"/>
+    <path class="head" fill="#eef2fd" stroke="#eef2fd" stroke-width="14" stroke-linejoin="round" d="M804 576L720 591L793 660Z"/>
+  </g>
+</svg>
+</div>
+<script>
+/* тема заставки: те же правила, что в applyTheme() */
+(()=>{
+  let m='dark'; try{ m=localStorage.getItem('theme')||'dark'; }catch(e){}
+  const tg=window.Telegram && Telegram.WebApp;
+  if(m==='auto') m=(tg && tg.colorScheme) || (matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+  if(m==='light') document.getElementById('splash').classList.add('light');
+})();
+</script>
+
 
 <header class="hd"><button id="fbtn" aria-label="Меню отчёта" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button id="xadd" aria-label="Новый расход" hidden>+</button><h1>Магазин Про</h1><button id="mb" aria-label="Меню" hidden>☰</button></header>
 <div class="warn" id="warn" hidden></div>
@@ -2247,6 +2311,109 @@ async function merge(st){ // st: копия v2 или старый склад {P
  days.forEach(d=>{H[d].sort((a,b)=>a[0].localeCompare(b[0]));saveH(d)});saveM();await q;draw();if(broke!==n)throw 0}
 return {reload:()=>reset(),idle:()=>!pending&&!grp,load,dump,merge,show:p=>{if(p!==page){arm='';if(p!=='prod'&&!(p==='add'&&mode==='new'))mode=''}page=p;draw()}}})();
 skFirst = boot.then(() => Sk.load());
+</script>
+<script id="motion-js">
+(()=>{
+const SPRING='cubic-bezier(0.34, 1.56, 0.64, 1)';
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const on=()=>!calm.matches && !!Element.prototype.animate;
+function run(el,frames,opt){
+  el.style.willChange='transform, opacity';
+  const a=el.animate(frames,opt);
+  a.onfinish=a.oncancel=()=>{el.style.willChange=''};
+  return a;
+}
+const shown=el=>!el.hidden && el.getClientRects().length>0;
+
+/* нажатие: сжатие и пружинный возврат */
+const PRESS='button,.row,.col,.pc,summary';
+let held=null;
+function release(){
+  if(!held) return;
+  const {el,a}=held; held=null;
+  run(el,[{transform:'scale(.96)'},{transform:'scale(1)'}],{duration:250,easing:SPRING,composite:'add'});
+  a.cancel();
+}
+document.addEventListener('pointerdown',e=>{
+  release();
+  const el=e.target.closest(PRESS);
+  if(!el || el.disabled || !on() || el.matches('#jlist .row')) return;
+  held={el,a:el.animate([{transform:'scale(1)'},{transform:'scale(.96)'}],{duration:150,easing:'ease-out',fill:'forwards',composite:'add'})};
+},{passive:true});
+for(const t of ['pointerup','pointercancel','dragstart']) addEventListener(t,release,{passive:true});
+
+/* появление: блоки и первые 6 строк списков каскадом */
+function appear(page){
+  const items=[];
+  for(const el of page.children){
+    if(!shown(el)) continue;
+    const rows=el.querySelectorAll(':scope > .row, :scope > .tr, :scope > .pc');
+    rows.length ? items.push(...rows) : items.push(el);
+    if(items.length>=6) break;
+  }
+  items.slice(0,6).forEach((el,i)=>{
+    const o={duration:300,delay:i*60,fill:'backwards'};
+    run(el,[{transform:'translateY(20px) scale(.96)'},{transform:'none'}],{...o,easing:SPRING,composite:'add'});
+    run(el,[{opacity:0},{opacity:getComputedStyle(el).opacity}],{...o,easing:'ease-out'});
+  });
+}
+
+/* переход между экранами: копия старого уходит влево, новый приходит справа */
+const current=()=>[...document.querySelectorAll('body > main')].find(m=>!m.hidden);
+function snapshot(page){
+  const r=page.getBoundingClientRect(), g=page.cloneNode(true);
+  g.removeAttribute('id'); g.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
+  g.querySelectorAll('input,textarea,select').forEach(x=>{ const s=document.createElement('div'); s.className=x.className; s.style.height=x.offsetHeight+'px'; x.replaceWith(s); });
+  g.setAttribute('aria-hidden','true'); g.inert=true;
+  Object.assign(g.style,{position:'fixed',top:r.top+'px',left:r.left+'px',width:r.width+'px',margin:'0',boxSizing:'border-box',pointerEvents:'none',zIndex:'1'});
+  return g;
+}
+let before=null, ghost=null, openMenus=[];
+addEventListener('click',()=>{
+  const page=current();
+  before=page && on() ? {page,copy:snapshot(page)} : null;
+  openMenus=['menu','rmenu'].filter(id=>!document.getElementById(id).hidden);
+},true);
+addEventListener('click',()=>{
+  if(!on()) return;
+  for(const id of ['menu','rmenu']){
+    const m=document.getElementById(id);
+    if(m.hidden || openMenus.includes(id)) continue;
+    run(m,[{opacity:0},{opacity:1}],{duration:200,easing:'ease-out'});
+    const s=m.querySelector('.sheet');
+    if(s) run(s,[{transform:'translateY(40px) scale(.96)'},{transform:'none'}],{duration:300,easing:SPRING});
+  }
+  const page=current();
+  if(!before || !page || page===before.page) return;
+  if(ghost) ghost.remove();
+  const g=ghost=before.copy; before=null;
+  page.after(g);
+  const a=g.animate([{transform:'none',opacity:1},{transform:'translateX(-60px)',opacity:0}],{duration:250,easing:'ease-out',fill:'forwards'});
+  a.onfinish=a.oncancel=()=>g.remove();
+  run(page,[{transform:'translateX(48px)'},{transform:'none'}],{duration:320,easing:'cubic-bezier(.2,.8,.2,1)'});
+  run(page,[{opacity:0},{opacity:1}],{duration:250,easing:'ease-out'});
+  appear(page);
+});
+
+/* значок активной вкладки */
+document.querySelectorAll('#nav button').forEach(b=>b.addEventListener('click',()=>{
+  if(on()) run(b.querySelector('i'),[{transform:'scale(.8)'},{transform:'none'}],{duration:300,easing:SPRING});
+}));
+
+/* заставка: убираем, когда загрузились журнал и склад (успешно или нет) */
+let gone=false;
+function hideSplash(){
+  const s=document.getElementById('splash');
+  if(!s || gone) return;
+  gone=true;
+  setTimeout(()=>{
+    s.classList.add('hide');
+    setTimeout(()=>{ s.remove(); const p=current(); if(p && on()) appear(p); },350);
+  }, Math.max(0,1500-performance.now()));
+}
+try{ Promise.allSettled([first,skFirst]).then(hideSplash); }catch(e){ hideSplash(); }
+setTimeout(hideSplash,6000);   // страховка: заставка не должна зависнуть
+})();
 </script>
 </body>
 </html>
