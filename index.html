@@ -586,6 +586,21 @@ let link = 'ok', onLink = () => {};   // ok / off (нет сети) / bad (пл�
 const setLink = v => { if(link!==v){ link = v; onLink(); } };
 const LINK_MSG = {off:'Нет сети, данные не сохраняются', bad:'Плохая сеть, не сохранено'};
 let apiErr = '';   // причина, если сервер отказал (показывается в предупреждении при сбое загрузки)
+/*GATE_START*/
+/* Заслонка: пока доступ не подтверждён, не видно ничего; постороннему только «Нет доступа». Данные защищает сервер. */
+const GATE = {wait:'Загрузка…', no:'Нет доступа', stale:'Закройте приложение и откройте снова', net:'Нет связи. Пробуем снова…'};
+let gated = '';
+function gate(state){
+  if(gated==='no') return;   // отказ не снимается до нового открытия
+  if(typeof document==='undefined') return;
+  gated = state;
+  let el = document.getElementById('gate');
+  if(!state){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'gate'; el.style.cssText = 'position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:#050507;color:#e5e7eb;font:600 20px system-ui,sans-serif'; document.body.appendChild(el); }
+  el.textContent = GATE[state];
+}
+const gateFor = e => e.code==='denied' || e.code==='revoked' || e.code==='bad_init' ? 'no' : e.code==='stale' ? 'stale' : 'net';
+/*GATE_END*/
 const apiStore = (() => {
   let token = '', loginP = null;   // хранится только токен сессии
   const T_READ = 65000, T_WRITE = 25000;   // сервер на бесплатном хостинге просыпается до минуты; запись ждём меньше
@@ -607,6 +622,8 @@ const apiStore = (() => {
     let d = ''; try{ const j = await r.json(); d = typeof j.detail==='string' ? j.detail : (j.detail && j.detail.error) || ''; }catch(e){}
     const e = new Error(MSG[r.status] || 'Сервер ответил ошибкой '+r.status); e.status = r.status; e.code = d;
     if(d==='revoked') await revoked();
+    if(d==='denied' || d==='revoked'){ gate('no'); try{ await cache.wipe(); }catch(x){} }   // копию в телефоне тоже стираем
+    else if(d==='stale') gate('stale');
     if(d==='denied') e.message = 'Это приложение только для владельца.';
     if(d==='one_shop') e.message = 'Вход по ID работает, только когда на сервере ровно один магазин.';
     if(d==='old_date') e.message = 'Гостю можно только сегодня: выручка, расход, продажа';
@@ -631,15 +648,26 @@ const apiStore = (() => {
       const saved = await loadToken();   // сервер пускает по Telegram ID; свой прежний вход использует снова
       await enter(saved ? {token: saved} : {});
       if(token !== saved) await saveToken(token);
+      if(gated==='net'){ location.reload(); return; }   // связь появилась: грузим всё заново
+      gate('');
+    }
+    catch(e){
+      if(gated){   // на экране ещё ничего не показано
+        const was = gated; gate(tg && tg.initData ? gateFor(e) : 'no');
+        if(gated==='net' && was!=='net') retryEnter();
+      }
+      throw e;
     }
     finally{ loginP = null; }
   })());
+  const retryEnter = () => setTimeout(() => login().catch(() => { if(gated==='net') retryEnter(); }), 10000);
   const call = async (path, method, body, ms) => {
     if(!token) await login();
     const r = await fetchT(path, {method, headers: {Authorization:'Bearer '+token, ...(body===undefined ? {} : {'Content-Type':'application/json'})}, body: body===undefined ? undefined : JSON.stringify(body)}, ms);
     if(!r.ok) throw await fail(r);
     return seeMe(await r.json());
   };
+  if(useApi) gate(tg && tg.initData ? 'wait' : 'no');
   if(useApi){ try{ fetch(API_BASE + '/health').catch(()=>{}); }catch(e){} }   // будим сервер, пока приложение открывается
   const v = versioned((path, method, body) => call(path, method, body, method==='GET' ? 8000 : T_WRITE));   // чтение перед записью долго не ждём
   return Object.assign(v, {
@@ -2229,6 +2257,7 @@ $('jopen').onclick = async () => {
 };
 $('jm').onchange = jMonth;
 const opened = cache ? cache.open() : Promise.resolve(null);
+opened.then(c => { if(c && gated!=='no') gate(''); });   // копия есть только у того, кто уже входил
 const first = opened.then(() => load()).then(v => { dataOk = true; return fillForm(v); }).catch(()=>{}).then(() => loadExp());
 const note = t => { copyNote = t; showWarn(); };
 for(const id of ['c','n','q']) $(id).addEventListener('input', () => typed = true);
