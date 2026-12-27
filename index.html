@@ -27,9 +27,6 @@ button,input{font:inherit;color:inherit}
 h1{font-size:30px;font-weight:300;letter-spacing:-.5px;margin:6px 2px 14px}
 h1 b{font-weight:700}
 h2{font-size:22px;font-weight:600;margin:6px 2px 12px}
-.tabs{display:flex;gap:8px;margin-bottom:16px}
-.tabs button{flex:1;border:0;border-radius:22px;padding:11px;background:var(--panel);color:var(--hint);font-weight:600}
-.tabs button.on{background:var(--tx);color:var(--ink)}
 .hero{background:var(--grad);border-radius:28px;padding:14px;margin-bottom:12px;color:var(--ink)}
 .hero .top{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 12px}
 .hero .top small{display:block;opacity:.6;font-size:13px}
@@ -126,13 +123,6 @@ h2{font-size:22px;font-weight:600;margin:6px 2px 12px}
 .scroller::-webkit-scrollbar{display:none}
 .scroller .bars{width:max-content}
 .scroller .col{flex:none;width:42px}
-.avgs{background:var(--panel);border-radius:22px;padding:16px;margin-bottom:12px}
-.avgs h3{font-size:15px;font-weight:500;margin:0 2px 12px}
-.avrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.avrow div{background:var(--panel2);border-radius:16px;padding:10px 12px}
-.avrow small{display:block;color:var(--hint);font-size:12px}
-.avrow b{font-size:15px;font-weight:600}
-.avgs .n{display:block;color:var(--hint);font-size:12px;margin:10px 2px 0}
 .thr{display:flex;align-items:center;gap:8px;background:var(--panel);border-radius:18px;padding:8px 8px 8px 14px;margin-bottom:12px}
 .thr span{flex:1;font-size:14px;color:var(--hint)}
 .thr input{width:96px;text-align:right;border:0;background:var(--panel2);border-radius:12px;padding:8px 10px;color:var(--tx);font-size:16px;outline:none}
@@ -274,7 +264,6 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 :root:not([data-theme="light"]) .sw{background:#3a3a42}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:.2s}
 .sw.on{background:var(--grad)}.sw.on::after{left:23px}
-.hintc{color:var(--hint);padding:16px 18px;font-size:15px;white-space:normal}
 </style>
 <style id="splash-css">
 #splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#050507;transition:opacity .35s}
@@ -345,7 +334,6 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 
 <header class="hd"><button id="fbtn" aria-label="Меню отчёта" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button id="xadd" aria-label="Новый расход" hidden>+</button><h1>Магазин Про</h1><button id="mb" aria-label="Меню" hidden>☰</button></header>
 <div class="warn" id="warn" hidden></div>
-<div class="warn" id="mig" hidden></div>
 
 <main id="inp">
   <div class="hero">
@@ -412,7 +400,6 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
   <div class="panel setlist">
     <div class="setrow"><span>QR-платежи</span><button class="sw" id="qrbtn" role="switch" aria-checked="false" aria-label="QR-платежи"></button></div>
 <div class="setrow"><span>Расходы и остаток</span><button class="sw" id="esbtn" role="switch" aria-checked="false" aria-label="Расходы и остаток"></button></div>
-    <div class="setrow" id="tzrow"><span>Часовой пояс магазина</span><select id="tz" aria-label="Часовой пояс магазина"><option value="Europe/Kaliningrad">Калининград</option><option value="Europe/Moscow">Москва</option><option value="Europe/Minsk">Минск</option><option value="Europe/Samara">Самара</option><option value="Asia/Yerevan">Ереван</option><option value="Asia/Tbilisi">Тбилиси</option><option value="Asia/Baku">Баку</option><option value="Asia/Yekaterinburg">Екатеринбург</option><option value="Asia/Tashkent">Ташкент</option><option value="Asia/Dushanbe">Душанбе</option><option value="Asia/Omsk">Омск</option><option value="Asia/Almaty">Алматы</option><option value="Asia/Bishkek">Бишкек</option><option value="Asia/Krasnoyarsk">Красноярск</option><option value="Asia/Irkutsk">Иркутск</option><option value="Asia/Yakutsk">Якутск</option><option value="Asia/Vladivostok">Владивосток</option><option value="Asia/Magadan">Магадан</option><option value="Asia/Kamchatka">Камчатка</option></select></div>
     <details class="backup acc" id="bkpanel"><summary>Резервная копия</summary>
     <small>Записи добавятся, совпадающие дни заменятся.</small>
     <div class="brow"><button class="pill" id="bsave">Создать копию</button><button class="pill" id="bload">Загрузить из файла</button></div>
@@ -442,17 +429,17 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
 
 <style>
 /*GUEST_CSS*/
-body[data-role=seller] :is(#xadd,#bkpanel,#tzrow,[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv][data-v=o],[data-s=mv][data-v=i]),
-body[data-role=accountant] :is(#save,#del,#xadd,#bkpanel,#tzrow,[data-x=del],[data-x=spend],[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv],[data-s=undo]),
+body[data-role=seller] :is(#xadd,#bkpanel,[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv][data-v=o],[data-s=mv][data-v=i]),
+body[data-role=accountant] :is(#save,#del,#xadd,#bkpanel,[data-x=del],[data-x=spend],[data-x=kd],[data-x=create],[data-x=osd],[data-s=new],[data-s=edit],[data-s=save],[data-s=del],[data-s=count],[data-s=acc],[data-s=cat],[data-s=ren],[data-s=dcat],[data-s=mv],[data-s=undo]),
 body:is([data-role=seller],[data-role=accountant]) .setrow:has(#qrbtn,#esbtn){display:none!important}
 /*GUEST_CSS_END*/
 .jwho{font-size:11px;opacity:.6;text-transform:lowercase}
 #jlist .row{cursor:default}
+#jbox{margin-top:12px}
 </style>
 <script>
 /* ---------- Telegram и хранилище ----------
-   Данные лежат в облачном хранилище Telegram (CloudStorage), оно личное для каждого пользователя.
-   Вне Telegram (обычный браузер) приложение работает на localStorage, для проверки. */
+   Данные лежат на сервере. localStorage и CloudStorage нужны для настроек этого устройства, входа и копии. */
 const tg = window.Telegram && Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); try{ tg.setHeaderColor('#0e0e10'); tg.setBackgroundColor('#0e0e10'); }catch(e){} }
 const cloud = !!(tg && tg.initData && tg.CloudStorage);
@@ -472,16 +459,6 @@ function applyTheme(){
 applyTheme();
 document.querySelectorAll('#themeseg button').forEach(b => b.onclick = () => { themeMode = b.dataset.m; ls.set('theme', themeMode); applyTheme(); });
 try{ if(tg && tg.onEvent) tg.onEvent('themeChanged', applyTheme); }catch(e){}
-const XSET_MS = 2000;   // F3: если CloudStorage не ответил на запись расходов за это время, считаем запись неудачной (иначе expBusy застревает навсегда)
-const xsetCloud = (k,v) => cloud ? new Promise((ok,no) => { const t = setTimeout(() => no(new Error('CloudStorage: нет ответа')), XSET_MS); store.set(k,v).then(() => { clearTimeout(t); ok(); }, e => { clearTimeout(t); no(e); }); }) : new Promise((ok,no) => { try{ localStorage.setItem(k,v); if(localStorage.getItem(k)!==v) throw 0; ok(); }catch(e){ no(e); } });   // запись расходов: при сбое хранилища честно сообщает об ошибке
-const cloudStore = {
-  keys: ()=> cloud ? new Promise((ok,no)=>tg.CloudStorage.getKeys((e,v)=>e?no(e):ok(v))) : Promise.resolve(ls.keys()),
-  get:  ks=> cloud ? new Promise((ok,no)=>tg.CloudStorage.getItems(ks,(e,v)=>e?no(e):ok(v)))
-                   : Promise.resolve(Object.fromEntries(ks.map(k=>[k,ls.get(k)]))),
-  set:  (k,v)=> cloud ? new Promise((ok,no)=>tg.CloudStorage.setItem(k,v,(e,saved)=>e?no(e):saved===false?no(new Error('CloudStorage: значение не сохранено')):ok())) :   /* F1: (null,false) = не сохранено */ new Promise((ok,no)=>{ try{ localStorage.setItem(k,v); if(localStorage.getItem(k)!==v) throw 0; ok(); }catch(e){ no(e); } }),
-  del:  k=> cloud ? new Promise((ok,no)=>tg.CloudStorage.removeItem(k,e=>e?no(e):ok())) : Promise.resolve(ls.del(k))
-};
-
 /*MERGE_START*/
 /* Защита от затирания. base — что приложение видело, next — что хочет записать, srv — что сейчас на сервере.
    На сервер накладывается только разница base → next. */
@@ -599,8 +576,8 @@ function rowsChange(items, keyAt, rx, before, after, byId, replay){
 /*MERGE_END*/
 
 /* ---------- сервер (бэкенд «Магазин Про») ----------
-   API_BASE пустой = прежний режим (облако Telegram), ничего не меняется. Адрес сервера без «/» в конце, например 'https://имя.onrender.com'.
-   Вход: ключ, логин и пароль в боте; приложение получает только токен сессии. Магазин определяет сервер, из приложения он не передаётся.
+   API_BASE: адрес сервера без «/» в конце., например 'https://имя.onrender.com'.
+   Вход по Telegram ID или гостевой ссылке; приложение получает только токен сессии. Магазин определяет сервер, из приложения он не передаётся.
    Токен сессии хранится в SecureStorage/CloudStorage. Формат ключей и значений тот же, что в облаке Telegram. */
 const API_BASE = 'https://manager-store-bot-beta2.onrender.com';
 const useApi = !!API_BASE;   // задан сервер = только сервер: вне Telegram тоже не пишем в браузер, а показываем ошибку
@@ -612,7 +589,7 @@ const setLink = v => { if(link!==v){ link = v; onLink(); } };
 const LINK_MSG = {off:'Нет сети, данные не сохраняются', bad:'Плохая сеть, не сохранено'};
 let apiErr = '';   // причина, если сервер отказал (показывается в предупреждении при сбое загрузки)
 const apiStore = (() => {
-  let token = '', loginP = null, out = false;   // пароль приложение не видит; хранится только токен сессии
+  let token = '', loginP = null;   // хранится только токен сессии
   const T_READ = 65000, T_WRITE = 25000;   // сервер на бесплатном хостинге просыпается до минуты; запись ждём меньше
   const NEED = 'Нет входа. Закройте приложение и откройте снова.';
   const MSG = {401:NEED, 403:'Доступ отключён. Обратитесь к администратору.', 410:'Связь слишком медленная, не сохранено. Введите ещё раз', 502:'Сервер не смог сохранить данные.', 500:'Ошибка сервера.', 503:'Сервер не настроен.'};
@@ -660,7 +637,6 @@ const apiStore = (() => {
     finally{ loginP = null; }
   })());
   const call = async (path, method, body, ms) => {
-    if(out) throw new Error('Вы вышли из аккаунта');
     if(!token) await login();
     const r = await fetchT(path, {method, headers: {Authorization:'Bearer '+token, ...(body===undefined ? {} : {'Content-Type':'application/json'})}, body: body===undefined ? undefined : JSON.stringify(body)}, ms);
     if(!r.ok) throw await fail(r);
@@ -670,11 +646,6 @@ const apiStore = (() => {
   const v = versioned((path, method, body) => call(path, method, body, method==='GET' ? 8000 : T_WRITE));   // чтение перед записью долго не ждём
   return Object.assign(v, {
     before: () => v.ping(),
-    logout: async () => {   // сначала сервер закрывает вход, потом стираем его на устройстве
-      try{ await call('/auth/logout', 'POST', undefined, T_WRITE); }catch(e){ if(e.status!==401 && e.status!==403) throw e; }
-      out = true; token = '';
-      for(const s of [secure(), cloudS()]) if(s) await P(cb => s.setItem('sess', '', cb));
-    },
     clock: () => clock ? clock[0] + (performance.now() - clock[1]) / 1000 : undefined,
     call: (path, method, body) => call(path, method, body, T_READ),
     ping: () => fetchT('/health', {cache:'no-store'}, 5000).then(async r => { if(!r.ok) throw Object.assign(new Error('Сервер не отвечает.'), {net:true}); try{ const n = (await r.json()).now; if(n) clock = [n, performance.now()]; }catch(e){} }),   // без входа и без Диска
@@ -789,7 +760,7 @@ function showSync(x){
   el.innerHTML = '<span style="color:'+c+'">●</span> '+t + (x.stuck ? '<br>Одно изменение нельзя отправить (конфликт или нет прав). <button id="qdrop">Отменить моё изменение</button>' : '');
   if(x.stuck) $('qdrop').onclick = () => { if(confirm('Удалить это изменение из очереди без отправки?')) store.drop().then(() => location.reload()).catch(()=>{}); };
 }
-const store = useApi ? queued(apiStore, apiStore.call, cloud ? tg.CloudStorage : null, showSync) : cloudStore;
+const store = queued(apiStore, apiStore.call, cloud ? tg.CloudStorage : null, showSync);
 if(useApi){
   const again = () => { if(store.pending() || store.unread()) store.flush(); };
   const beat = () => { again(); if(syncTick) syncTick(); };
@@ -907,7 +878,7 @@ function withCopy(st, box){
 }
 /*CACHE_END*/
 const cache = useApi && CACHE_ON ? withCopy(store, copyBox(tg)) : null;
-const xset = useApi ? (k,v) => store.set(k,v) : xsetCloud;   // у сервера свои таймауты, короткий таймаут облака (2 с) не нужен
+const xset = (k,v) => store.set(k,v);
 
 /* ---------- данные ----------
    data = { "2026-12-15": {c: наличные, n: безналичные}, ... }
@@ -1044,12 +1015,7 @@ $('d').onchange = e => { if(e.target.value){ date = e.target.value; fillForm(); 
 $('td').onclick = () => { date = today(); fillForm(); };
 $('c').oninput = $('n').oninput = $('q').oninput = sum;
 
-onTz = was => { if(shopTz) $('tz').value = shopTz; if(date===was){ date = today(); if(dataOk) fillForm(); } };
-$('tz').onchange = async () => {
-  const v = $('tz').value;
-  try{ seeMe(await apiStore.call('/shop/tz', 'POST', {tz:v})); toast('Сохранено'); }
-  catch(e){ $('tz').value = shopTz; toast('Не удалось сохранить, попробуйте ещё раз'); }
-};
+onTz = was => { if(date===was){ date = today(); if(dataOk) fillForm(); } };
 $('save').onclick = async () => {
   if(loadFailed){ toast('Данные не загружены, сохранение отключено'); return; }
   if(!dataOk){ toast('Данные ещё загружаются, сохранение отключено'); return; }   // F2
@@ -1321,7 +1287,6 @@ $('from').onchange = e => { if(e.target.value){ from = e.target.value; if(from>t
 $('to').onchange = e => { if(e.target.value){ to = e.target.value; if(to<from) from = to; repReset = true; repSel = ''; renderReport(); } };
 
 /* ---------- резервная копия (файл .txt, формат тот же: {"v":1,"data":{"2026-12-15":[нал,безнал]}}) ---------- */
-function backupText(){ const o = {}; for(const d in data) o[d] = [data[d].c, data[d].n, data[d].q||0]; return JSON.stringify({v:2, revenue:o, stock:Sk.dump(), expenses:expDump(), elists:{s:EL.s, k:EL.k}}); }
 let restoring = false;
 // восстановление и перенос сервер не пишет в журнал (сам проверяет, что это владелец)
 async function unlogged(fn){ if(!useApi) return fn(); apiStore.restoring = true; try{ return await fn(); } finally{ apiStore.restoring = false; } }
@@ -1596,7 +1561,6 @@ const passF = d => !repFilter || inBest(data[d] ? dayTot(d) : 0);   // филь�
 const qrTxt = e => qrOn ? ', QR '+money(e.q) : '';
 const inBest = t => t >= BEST_MIN && (BEST_MAX===null || t <= BEST_MAX);
 const bestTxt = () => BEST_MAX===null ? 'от '+money(BEST_MIN) : 'от '+money(BEST_MIN)+' до '+money(BEST_MAX);
-const bestDist = t => t < BEST_MIN ? BEST_MIN-t : (BEST_MAX!==null && t>BEST_MAX ? t-BEST_MAX : 0);
 function movAvg(k){   // скользящая средняя за 7 дней (для столбцов-дней)
   let sum = 0, m = 0;
   for(let i=0;i<7;i++){ const x = new Date(k+'T12:00'); x.setDate(x.getDate()-i); const dd = iso(x), e = data[dd]; if(e && passF(dd)){ sum += e.c+e.n+e.q; m++; } }
@@ -1640,7 +1604,6 @@ function perShort(p){
 }
 /*FLOW_BEGIN*/
 let dataOk = false;   // выручка точно загрузилась (без этого расходы не раскладываем по деньгам)
-const isRevSrc = n => SRC0.includes(n) || n==='QR';
 const REVCH = {'Общая выручка':['c','n','q'], 'Наличные':['c'], 'Безнал':['n'], 'QR':['q']};
 const toC = x => Math.round((+x||0)*100);
 /* Деньги лежат в «ячейках» = месяц + канал (нал / безнал / QR). Каждый расход при списании запоминает, из каких ячеек взяты деньги
@@ -1848,13 +1811,23 @@ function renderCard(){
   updHint();
 }
 /* Сколько (в копейках) можно списать датой D: выручка источника с начала периода до D минус расходы до D; и ни одна более поздняя дата расходов
-   не должна уйти в минус из-за новой записи. Расходы других источников с теми же каналами учитываем целиком (с запасом). */
+   не должна уйти в минус из-за новой записи. Из расхода считаем только копейки, взятые из каналов и месяцев этой карточки (r[6]), какой бы датой он ни был записан.
+   Долг x вычитаем только у своего источника, как в balOf. Запись без раскладки с теми же каналами учитываем целиком (с запасом). */
 function dateLimit(k, D){
   const ch = REVCH[k.s]; if(!ch) return Infinity;
   const [lo,hi] = perRange(k), inPool = s => { const c = REVCH[nrm(s)]; return !!c && c.some(x => ch.includes(x)); };
   const ev = [], dates = new Set([D]);
   for(const d in data) if(d>=lo && d<=hi){ const e = data[d], v = ch.reduce((t,x) => t+toC(e[x]||0), 0); if(v) ev.push([d,0,v]); }
-  for(const ym in EX) for(const r of EX[ym]){ const d = ym+'-'+r[1]; if(d>=lo && d<=hi && inPool(r[3])){ ev.push([d,1,-toC(r[2])]); if(d>D) dates.add(d); } }
+  const lm = lo.slice(0,7), hm = hi.slice(0,7);
+  for(const ym in EX) for(const r of EX[ym]){
+    const d = ym+'-'+r[1], al = r[6], inPer = d>=lo && d<=hi; let v = 0;
+    if(!al){ if(inPer && inPool(r[3])) v = toC(r[2]); }
+    else for(const key in al){
+      if(key==='x'){ if(inPer && nrm(r[3])===k.s) v += al.x; continue; }
+      const [m,x] = key.split('|'); if(m>=lm && m<=hm && ch.includes(x)) v += al[key];
+    }
+    if(v){ ev.push([d,1,-v]); if(d>D) dates.add(d); }
+  }
   ev.sort((a,b) => a[0]<b[0] ? -1 : a[0]>b[0] ? 1 : a[1]-b[1]);   // в один день сначала выручка, потом расходы
   let run = 0, best = Infinity, i = 0;
   for(const T of [...dates].sort()){ while(i<ev.length && ev[i][0]<=T) run += ev[i++][2]; best = Math.min(best, run); }
@@ -2072,82 +2045,14 @@ async function jLoad(path){
 }
 async function jMonth(){ const r = await jLoad('/journal/'+$('jm').value); if(!r) return; jrows = r.entries; jshown = 100; jDraw(); }
 $('jopen').onclick = async () => {
-  if(!useApi){ toast('Журнал работает только с сервером'); return; }
   const r = await jLoad('/journal'); if(!r) return;
   if(!r.months.length){ $('jm').hidden = true; jrows = []; jDraw(); return; }
   $('jm').innerHTML = r.months.map(m => `<option value="${m}">${m.slice(5)}.${m.slice(0,4)}</option>`).join(''); $('jm').hidden = false;
   await jMonth();
 };
 $('jm').onchange = jMonth;
-/*MIG_START*/
-/* Разовый перенос из облака Telegram на сервер. Только добавляет то, чего на сервере нет; из облака ничего не удаляет. */
-const MIG_RX = /^(m_\d{4}-\d{2}|e_\d{4}-\d{2}_\d+|ek_[A-Za-z0-9_.-]{1,80}|elists|w_[A-Za-z0-9_.-]{1,100}|qr|cfg)$/;
-const MIG_FILES = ['revenue.json','expenses.json','stock.json','settings.json'];
-function migPlan(cl, srv, keys){   // → {items: что записать, skipped: что пропущено}
-  const items = {}, skipped = [], has = Object.keys(srv);
-  const stockBusy = has.some(k => k==='w_meta' || k.startsWith('w_p_'));   // номера товаров могут совпасть, склад не смешиваем
-  for(const k of keys){
-    const v = cl[k]; if(!v) continue;
-    try{
-      if(k.startsWith('m_')){
-        const c = JSON.parse(v), o = JSON.parse(srv[k] || '{}'), add = Object.keys(c).filter(d => !(d in o));
-        if(add.length){ add.forEach(d => o[d] = c[d]); items[k] = srv[k] ? JSON.stringify(o) : v; }
-      } else if(k==='elists' && srv[k]){
-        const o = JSON.parse(srv[k]), name = x => typeof x==='string' ? x : x.n, seen = new Set((o.s||[]).map(name));
-        const add = (JSON.parse(v).s||[]).filter(x => !seen.has(name(x)));
-        if(add.length){ o.s = [...(o.s||[]), ...add]; items[k] = JSON.stringify(o); }
-      } else if(k.startsWith('e_')){
-        if(has.some(h => h.startsWith(k.slice(0,10)))){ if(srv[k]!==v) skipped.push(k); } else items[k] = v;
-      } else if(k.startsWith('w_') && stockBusy){ if(srv[k]!==v) skipped.push(k); }
-      else if(!(k in srv)) items[k] = v;
-    }catch(e){ skipped.push(k); }
-  }
-  return {items, skipped};
-}
-async function migrate(cloudSrc, server, flag){
-  const keys = (await cloudSrc.keys()).filter(k => MIG_RX.test(k)), cl = {};
-  for(let i=0; i<keys.length; i+=100) Object.assign(cl, await cloudSrc.get(keys.slice(i, i+100)));
-  let skipped = [];
-  for(const f of MIG_FILES){
-    const part = keys.filter(k => fileOf(k)===f); if(!part.length) continue;
-    let res;
-    await server.add(f, srv => (res = migPlan(cl, srv, part)).items);
-    skipped = skipped.concat(res.skipped);
-  }
-  await server.add('settings.json', () => ({[flag]: '1'}));   // отметка ставится только после всех записей
-  return skipped;
-}
-/*MIG_END*/
-function offerMigration(){
-  if(useApi) return Promise.resolve();   // старые данные на сервер не переносятся
-  return new Promise(async done => {
-    const box = $('mig'), flag = 'mig_' + ((tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || 0);
-    const limit = p => Promise.race([p, new Promise((ok,no) => setTimeout(() => no(new Error('Облако Telegram не отвечает.')), 10000))]);
-    const src = {keys: () => limit(cloudStore.keys()), get: ks => limit(cloudStore.get(ks))};
-    const show = (text, yes) => {
-      box.innerHTML = text + ' ' + (yes ? '<button id="migyes">' + yes + '</button> ' : '') + '<button id="migno">' + (yes ? 'Позже' : 'Продолжить') + '</button>';
-      box.hidden = false;
-      $('migno').onclick = () => { box.hidden = true; done(); };
-      if(yes) $('migyes').onclick = async () => {
-        box.textContent = 'Переношу данные, не закрывайте приложение…';
-        try{
-          const skipped = await unlogged(() => migrate(src, store, flag));
-          show('Перенос завершён. Облако Telegram не изменено.' + (skipped.length ? ' Не перенесено записей: ' + skipped.length + ' (на сервере уже есть свои данные).' : ''));
-        }catch(e){ show('Перенос не завершён: ' + esc0(e.message) + ' Данные в облаке целы.', 'Повторить'); }
-      };
-    };
-    try{
-      if(!(await src.keys()).some(k => MIG_RX.test(k))) return done();
-      if((await store.get([flag]))[flag]) return done();
-      if(myRole && myRole!=='owner') return done();
-      show('Найдены старые данные в облаке Telegram. Перенести их в магазин на сервере? Данные сервера не перезаписываются.', 'Перенести');
-    }catch(e){ done(); }   // нет связи: обычная загрузка покажет ошибку
-  });
-}
-const esc0 = t => String(t).replace(/[<>&]/g, '');
 const opened = cache ? cache.open() : Promise.resolve(null);
-const boot = opened.then(c => !c && useApi && cloud ? offerMigration() : null);
-const first = boot.then(load).then(v => { dataOk = true; return fillForm(v); }).catch(()=>{}).then(() => loadExp());
+const first = opened.then(() => load()).then(v => { dataOk = true; return fillForm(v); }).catch(()=>{}).then(() => loadExp());
 const note = t => { copyNote = t; showWarn(); };
 for(const id of ['c','n','q']) $(id).addEventListener('input', () => typed = true);
 document.addEventListener('click', e => {   // пока на экране копия: можно только смотреть и вносить выручку
@@ -2172,7 +2077,7 @@ if(cache) opened.then(c => {
   if(!c) return;
   const run = async () => {
     note('Обновляется… Показана сохранённая копия. Можно вносить выручку.');
-    try{ await offerMigration(); await cache.refresh(c, redraw); note(''); }
+    try{ await cache.refresh(c, redraw); note(''); }
     catch(e){
       if(e.gone || e.status===401 || e.status===403){ await cache.wipe(); location.reload(); return; }
       updating = true; note('Нет связи с сервером. Показана копия, пробуем снова…'); setTimeout(run, 10000);
@@ -2316,7 +2221,7 @@ async function merge(st){ // st: копия v2 или старый склад {P
    if(!day.some(o=>op?o[5]===op:JSON.stringify(o)===JSON.stringify(row))){day.push(row);days.add(d)}}}
  days.forEach(d=>{H[d].sort((a,b)=>a[0].localeCompare(b[0]));saveH(d)});saveM();await q;draw();if(broke!==n)throw 0}
 return {reload:()=>reset(),idle:()=>!pending&&!grp,load,dump,merge,show:p=>{if(p!==page){arm='';if(p!=='prod'&&!(p==='add'&&mode==='new'))mode=''}page=p;draw()}}})();
-skFirst = boot.then(() => Sk.load());
+skFirst = opened.then(() => Sk.load());
 </script>
 <script id="motion-js">
 (()=>{
