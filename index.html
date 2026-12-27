@@ -403,14 +403,11 @@ section>h2::before{content:"";display:inline-block;width:9px;height:9px;border-r
     <details class="backup acc" id="bkpanel"><summary>Резервная копия</summary>
     <small>Записи добавятся, совпадающие дни заменятся.</small>
     <div class="brow"><button class="pill" id="bsave">Создать копию</button><button class="pill" id="bload">Загрузить из файла</button></div>
-    <input type="file" id="bfile" accept=".txt,text/plain,application/json" hidden>
+    <input type="file" id="bfile" accept=".json,.txt,application/json,text/plain" hidden>
     <div class="warn" id="bstat" hidden style="white-space:pre-line"></div>
     <button class="btn" id="bdl" hidden>Сохранить файл</button>
-    <textarea id="bbox" rows="4" hidden></textarea>
-    <button class="btn" id="bgo" hidden>Загрузить из текста в поле</button>
     <button class="lnk" id="bauto">Автокопии (за 7 дней)</button>
-    <div id="alist" hidden></div>
-    <button class="lnk" id="btxt">Показать копию текстом</button></details>
+    <div id="alist" hidden></div></details>
   </div>
 </main>
 
@@ -705,7 +702,13 @@ function queued(api, call, cs, show){
     while(dirty){ dirty = false; try{ await send(); }catch(e){} }   // нет связи, 401/403: очередь остаётся как есть
     flushing = null; paint();
   })); };
-  // Новые изменения идут сразу на диск: без подтверждения сервера запись не принята и нигде не хранится.
+  // api.instant: выручка принята, как только легла в память Telegram; на Диск уходит следом. Остальное идёт сразу на диск.
+  const keep = op => lock(async () => {
+    const id = Date.now().toString(36).padStart(9,'0') + (seq++ % 46656).toString(36).padStart(3,'0'), text = JSON.stringify(op), n = Math.max(1, Math.ceil(text.length/2000));
+    const keys = Array.from({length:n}, (_,i) => 'q_'+shop+'_'+id+'_'+i+'_'+n);
+    for(let i=0;i<n;i++) await P(cb => cs.setItem(keys[i], text.slice(i*2000,(i+1)*2000), cb));
+    list.push({id, keys, op});
+  });
   const batches = {}; let wchain = Promise.resolve();
   const unbase = o => { if(o.op.t==='r') return; if(o.had) api.base[o.op.k] = o.prev; else delete api.base[o.op.k]; };
   const commit = ops => {
@@ -713,6 +716,7 @@ function queued(api, call, cs, show){
     const r = wchain.then(async () => {
       await mem;
       if(cs && !seen) await flush();   // сначала узнаём, есть ли старые записи
+      if(api.instant && cs && shop && ops.every(o => o.op.t!=='r' && o.op.k.startsWith('m_'))){ for(const o of ops) await keep(o.op); flush(); return; }
       if(ops.some(o => list.some(q => fileFor(q.op)===fileFor(o.op)))){ await flush(); if(ops.some(o => list.some(q => fileFor(q.op)===fileFor(o.op)))) throw Object.assign(new Error('Сначала должны отправиться старые записи'), {old:true}); }
       for(const f of new Set(ops.map(o => fileFor(o.op)))) await api.add(f, items => applyAll(items, ops.filter(o => fileFor(o.op)===f)));
     });
@@ -756,6 +760,8 @@ function queued(api, call, cs, show){
 /*QUEUE_END*/
 function showSync(x){
   const el = $('sync'); if(!el) return; el.hidden = false;
+  if(stuckNow !== !!x.stuck){ stuckNow = !!x.stuck; outAlert(); }
+  const out = (OUT||[]).filter(y => !y.err).length; if(out) x = {...x, n: x.n + out};
   const p = $('xps'); if(p && typeof PEND!=='undefined' && PEND && !PEND.done) p.textContent = '● '+(apiStore.checking ? 'Проверяем…' : 'Отправляем…')+' '+money(PEND.a);
   try{ x.n ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation(); }catch(e){}   // пока жёлтый, Telegram переспросит перед закрытием
   const [c,t] = apiStore.checking ? [link==='ok' ? '#eab308' : '#ef4444', 'Проверяем…'] : link!=='ok' ? ['#ef4444', LINK_MSG[link]] : x.n ? ['#eab308', x.old ? 'Досылаем старые записи… ('+x.old+')' : 'Сохраняем… ('+x.n+')'] : x.shop ? ['#22c55e','Данные на диске'] : ['#8b93a3','Нет связи с сервером'];
@@ -763,9 +769,33 @@ function showSync(x){
   if(x.stuck) $('qdrop').onclick = () => { if(confirm('Удалить это изменение из очереди без отправки?')) store.drop().then(() => location.reload()).catch(()=>{}); };
 }
 const store = queued(apiStore, apiStore.call, cloud ? tg.CloudStorage : null, showSync);
+apiStore.instant = true;
+/* Расходы, которые ещё не на Диске: ключи x_<магазин>_<id> в памяти Telegram. */
+const outBox = (() => {
+  const cs = cloud ? tg.CloudStorage : null, key = x => 'x_'+store.shopName()+'_'+x.id;
+  const P = fn => new Promise((ok,no) => { const t = setTimeout(() => no(new Error('CloudStorage: нет ответа')), 10000); fn((e,v) => { clearTimeout(t); e ? no(e) : ok(v); }); });
+  return {
+    ok: () => !!cs && !!store.shopName(),
+    save: x => P(cb => cs.setItem(key(x), JSON.stringify(x), cb)),
+    drop: x => P(cb => cs.removeItem(key(x), cb)),
+    load: async () => { const keys = (await P(cb => cs.getKeys(cb))).filter(k => k.startsWith('x_'+store.shopName()+'_')); if(!keys.length) return [];
+      const v = await P(cb => cs.getItems(keys, cb)); return keys.sort().map(k => JSON.parse(v[k])); }
+  };
+})();
+let stuckNow = false;
+function outAlert(){   // то, что не записалось: видно на любом экране, пока не закроют
+  let el = $('alarm');
+  if(!el){ el = document.createElement('div'); el.id = 'alarm'; el.className = 'warn'; el.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:999'; document.body.appendChild(el);
+    el.onclick = async e => { const b = e.target.closest('[data-id]'); if(!b) return; const x = OUT.find(y => y.id===b.dataset.id); if(!x) return;
+      try{ await outBox.drop(x); }catch(err){ return; } OUT = OUT.filter(y => y!==x); outAlert(); }; }
+  const bad = OUT.filter(x => x.err);
+  el.hidden = !bad.length && !stuckNow;
+  el.innerHTML = bad.map(x => `<div style="margin-bottom:8px"><b>Расход ${money(x.a)} от ${dmyOf(x.d)} НЕ записан.</b> ${escH(x.err)} <button data-id="${escH(x.id)}">Понятно</button></div>`).join('')
+    + (stuckNow ? '<div><b>Изменение не записано на Диск.</b> Откройте ☰, «Настройки».</div>' : '');
+}
 if(useApi){
   const again = () => { if(store.pending() || store.unread()) store.flush(); };
-  const beat = () => { again(); if(syncTick) syncTick(); };
+  const beat = () => { again(); outTick(); if(syncTick) syncTick(); };
   const tick = heartbeat(apiStore.ping, beat, document, setInterval);
   onLink = apiStore.onCheck = () => store.repaint();
   addEventListener('offline', () => setLink('off')); addEventListener('online', tick);
@@ -809,6 +839,7 @@ function heartbeat(ping, after, doc, every){
    Копия только для показа: на сервер она целиком не отправляется. */
 const CACHE_ON = true, SCHEMA = 1;
 let updating = false;   // на экране копия, свежих данных ещё нет
+let refreshing = false;   // свежие данные ещё дочитываются
 function copyBox(tg){
   const call = fn => new Promise((ok,no) => { const t = setTimeout(() => no(new Error('timeout')), 3000); try{ fn((e,v) => { clearTimeout(t); e ? no(e) : ok(v); }); }catch(e){ clearTimeout(t); no(e); } });
   const dev = tg && tg.DeviceStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('9.0') ? tg.DeviceStorage : null, cl = tg && tg.CloudStorage || null;
@@ -842,7 +873,7 @@ function withCopy(st, box){
   let src = null, shadow = {}, timer = 0, writes = 0, dead = false;   // dead: копию стёрли, заново не пишем
   const later = () => { clearTimeout(timer); if(dead) return; timer = setTimeout(() => { if(st.shopName()) box.save({shop: st.shopName(), items: trim(shadow)}); }, 300); };
   const put = (k,v) => { writes++; for(const o of [shadow, src]) if(o){ if(v===undefined) delete o[k]; else o[k] = v; } later(); };
-  const locked = () => Promise.reject(new Error('Идёт обновление данных, подождите'));
+  const locked = () => Promise.reject(Object.assign(new Error('Идёт обновление данных, подождите'), {later:true}));   // не отказ: повторить после обновления
   Object.assign(st, {
     keys: async () => src ? Object.keys(src) : real.keys(),
     get: async ks => { if(src) return Object.fromEntries(ks.map(k => { st.base[k] = src[k]; return [k, src[k] ?? '']; })); const r = await real.get(ks); Object.assign(shadow, r); later(); return r; },
@@ -956,6 +987,7 @@ function showWarn(){
   if(loadFailed) html = (apiErr ? apiErr + ' ' : '') + 'Не удалось загрузить данные. Сохранение отключено, чтобы ничего не перезаписать. <button id="retry">Повторить</button>';
   else if(copyNote) html = copyNote;
   else if(!cloud) html = 'Открыто не из Telegram: записи хранятся только в этом браузере. Откройте журнал кнопкой в боте.';
+  if(typeof restoreMark==='function' && !restoring && restoreMark()) html = CUT_MSG + (html ? '<br>' + html : '');
   w.innerHTML = html; w.hidden = !html;
   const r = $('retry');
   if(r) r.onclick = async () => { if(!dataOk) return; dataOk = false; try{ Object.keys(data).forEach(k=>delete data[k]); await load(); } finally{ dataOk = true; } fillForm(); };   // F2: пока идёт повторная загрузка, запись и удаление выручки закрыты (dataOk=false); при ошибке остаётся loadFailed
@@ -1023,6 +1055,7 @@ $('save').onclick = async () => {
   if(loadFailed){ toast('Данные не загружены, сохранение отключено'); return; }
   if(!dataOk){ toast('Данные ещё загружаются, сохранение отключено'); return; }   // F2
   const d0 = date;   // дату запоминаем: пока идёт сохранение, пользователь мог открыть другой день
+  if(useApi && link!=='ok'){ toast('Нет сети, попробуйте позже'); return; }
   if(d0 > today()){ toast('Нельзя внести выручку на будущую дату'); return; }
   if(oldForSeller(d0)){ toast(OLD_MSG); fillForm(); return; }
   const c = $('c').value, n = $('n').value;
@@ -1289,24 +1322,46 @@ document.querySelectorAll('.chips button').forEach(b => b.onclick = () => {
 $('from').onchange = e => { if(e.target.value){ from = e.target.value; if(from>to) to = from; repReset = true; repSel = ''; renderReport(); } };
 $('to').onchange = e => { if(e.target.value){ to = e.target.value; if(to<from) from = to; repReset = true; repSel = ''; renderReport(); } };
 
-/* ---------- резервная копия (файл .txt, формат тот же: {"v":1,"data":{"2026-12-15":[нал,безнал]}}) ---------- */
+/* ---------- резервная копия: .json зашифрован на сервере; старые .txt ({"v":1,"data":{...}} и v2) тоже читаются ---------- */
 let restoring = false;
+const CUT_MSG = '❌ Восстановление прервано, загрузите тот же файл ещё раз';
+/* Отметка «восстановление не доведено до конца»: только в телефоне, без данных магазина. restoreMark() читает, (true/false) ставит и снимает. */
+function restoreMark(v){
+  try{ const key = 'rs_'+(useApi ? store.shopName() : '');
+    if(v===undefined) return !!localStorage.getItem(key);
+    if(v) localStorage.setItem(key, '1'); else localStorage.removeItem(key);
+  }catch(e){}
+  return false;
+}
+async function serverMoney(){   // что сейчас лежит на сервере; ошибка = проверить нельзя
+  if(!useApi) return '';
+  await store.flush(); if(store.pending()) throw new Error('queue');
+  const out = [];
+  for(const f of ['revenue.json','expenses.json','settings.json']){ const it = (await apiStore.call('/data/file/'+f, 'GET')).items; out.push(Object.keys(it).sort().filter(k => it[k]).map(k => [k, it[k]])); }
+  return JSON.stringify(out);
+}
 // восстановление и перенос сервер не пишет в журнал (сам проверяет, что это владелец)
 async function unlogged(fn){ if(!useApi) return fn(); apiStore.restoring = true; try{ return await fn(); } finally{ apiStore.restoring = false; } }
-async function restoreFrom(text){
+async function restoreFrom(text, settings){   // settings: из .json — объект, из старого файла — null, из автокопии — нет
   if(restoring || copying) return;
   restoring = true; const st = $('bstat'); st.hidden = false; st.textContent = '⏳ Восстанавливаю, не закрывайте приложение…';
-  $('bsave').disabled = $('bload').disabled = $('bgo').disabled = $('btxt').disabled = true;
+  $('bsave').disabled = $('bload').disabled = true;
   let report = '';
   try{
     try{ await apiStore.call('/backup', 'GET'); }   // сервер разрешает только владельцу
     catch(e){ report = e && e.status===403 ? '❌ Восстанавливать может только владелец' : '❌ Не восстановлено: нет связи с сервером или Диском'; return; }
-    await restoreRun(text, t => report = t);
+    await restoreRun(text, t => report = t, settings);
   }
-  catch(e){ report = 'Ошибка при восстановлении. Проверьте данные и повторите'; }
-  finally{ st.textContent = report || '❌ Не восстановлено: нет свежих данных с сервера'; restoring = false; $('bsave').disabled = $('bload').disabled = $('bgo').disabled = $('btxt').disabled = false; }
+  catch(e){ report = restoreMark() ? CUT_MSG : 'Ошибка при восстановлении. Проверьте данные и повторите'; }
+  finally{ st.textContent = report || '❌ Не восстановлено: нет свежих данных с сервера'; restoring = false; $('bsave').disabled = $('bload').disabled = false; }
 }
-async function restoreRun(text, toast){   // читает v2, старые копии журнала {v:1,data} и старого склада {P,C,L}
+async function applySettings(s){
+  for(const k of ['qr','expsum','cfg']) if(typeof s[k]==='string') await store.set(k, s[k]);
+  if(typeof s.qr==='string'){ qrOn = s.qr==='1'; qrShow(); }
+  if(typeof s.expsum==='string'){ sumOn = s.expsum==='1'; sumShow(); }
+  if(typeof s.cfg==='string'){ const o = JSON.parse(s.cfg); if(o.min!=null) BEST_MIN = +o.min||0; BEST_MAX = (o.max!=null && +o.max>0) ? +o.max : null; }
+}
+async function restoreRun(text, toast, settings){   // читает v2, старые копии журнала {v:1,data} и старого склада {P,C,L}
   if(loadFailed || !dataOk){ toast('Сначала должны загрузиться данные'); return; }   // F2: !dataOk
   if(!await fresh()) return;
   let j; try{ j = JSON.parse(text); }catch(e){}
@@ -1314,7 +1369,8 @@ async function restoreRun(text, toast){   // читает v2, старые ко�
   const obj = j.revenue || j.data || j, stock = j.stock || (Array.isArray(j.P) ? j : null);
   const dates = Object.keys(obj).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(obj[d]));
   const hasEx = !!(j.expenses && typeof j.expenses==='object' && Object.keys(j.expenses).length);
-  if(!dates.length && !stock && !hasEx){ toast('В копии нет записей'); return; }
+  const hasSet = !!(settings && Object.keys(settings).length);
+  if(!dates.length && !stock && !hasEx && !hasSet){ toast('В копии нет записей'); return; }
   if(hasEx && (!expReady || expFail)){ toast('Расходы ещё не загрузились: копия не восстановлена, повторите позже'); return; }   // всё или ничего: не берём выручку без расходов
   if(stock && !Sk.dump()){ toast('Склад ещё не загрузился: копия не восстановлена, повторите позже'); return; }
   /* Выручка из копии проверяется до записи: настоящая дата (не будущая), суммы — числа от 0 до MAXSUM, округляются до копейки.
@@ -1335,8 +1391,13 @@ async function restoreRun(text, toast){   // читает v2, старые ко�
   }
   const ms = [...new Set(applied.map(([d]) => d.slice(0,7)))]; let doneM = 0;
   const sk = () => skipped ? ', пропущено повреждённых или недопустимых дней: '+skipped : '';
-  if(!applied.length && !stock && !hasEx){ toast('В копии нет корректных записей'+sk()); return; }
-  let r = {added:0, rejected:0, skipped:[]};
+  if(!applied.length && !stock && !hasEx && !hasSet){ toast('В копии нет корректных записей'+sk()); return; }
+  let r = {added:0, rejected:0, skipped:[]}, before;
+  try{ before = await serverMoney(); }
+  catch(e){ for(let i=applied.length-1; i>=0; i--){ const [d,prev] = applied[i]; if(prev) data[d] = prev; else delete data[d]; }
+    toast(restoreMark() ? CUT_MSG : '❌ Не восстановлено: нет связи с сервером. Ничего не записано'); return; }
+  const wasCut = restoreMark();   // прошлое восстановление не доведено: «прежними» писать нельзя
+  restoreMark(true);
   try{
     for(const ym of ms){ await persist(ym+'-01'); doneM++; }
     if(hasEx) r = await mergeExp(j);   // при своём сбое возвращает расходы как были и бросает ошибку
@@ -1344,17 +1405,23 @@ async function restoreRun(text, toast){   // читает v2, старые ко�
     for(let i=applied.length-1; i>=0; i--){ const [d,prev] = applied[i]; if(prev) data[d] = prev; else delete data[d]; }
     try{ for(const ym of ms.slice(0,doneM)) await persist(ym+'-01'); }   // уже записанные месяцы возвращаем в хранилище
     catch(e2){ loadFailed = true; showWarn(); }   // не смогли вернуть: сохранение блокируем, «Повторить» перечитает хранилище
-    toast('Копия не восстановлена, данные остались прежними. Попробуйте ещё раз'); fillForm(); return;
+    let same = false; try{ same = !wasCut && !loadFailed && (await serverMoney())===before; }catch(e3){}
+    if(same) restoreMark(false);
+    toast(same ? 'Копия не восстановлена, данные остались прежними. Попробуйте ещё раз' : CUT_MSG); showWarn(); fillForm(); return;
   }
   let stockFail = false;
   if(stock){ try{ await Sk.merge(stock); }catch(e){ stockFail = true; } }   // склад последним: слияние повторяемо, дублей не даёт
   let jline = '';   // журнал: сервер расшифрует и добавит только недостающие записи
   if(j.journal && useApi){ try{ jline = '\nЗаписей журнала: '+(await apiStore.call('/journal/restore', 'POST', {data:j.journal})).added; }catch(e){ jline = '\n⚠️ Журнал не восстановлен'; } }
+  let sline = '';
+  if(hasSet){ try{ await applySettings(settings); sline = '\nНастройки: восстановлены'; }catch(e){ sline = '\n⚠️ Настройки не восстановлены: повторите загрузку'; } }
+  if(!stockFail && !jline.includes('⚠️') && !sline.includes('⚠️')){ restoreMark(false); showWarn(); }
+  if(settings===null) sline = '\nНастройки: в старой копии их нет, не менялись' + (j.journal ? '' : '\nЖурнал: в копии его нет');
   toast((stockFail ? '⚠️ Склад не восстановлен: повторите загрузку, дублей не будет.\n' : '✅ Восстановление закончено.\n')
-    +'Дней выручки: '+applied.length+'\nРасходов: '+r.added+'\nСклад: '+(!stock ? 'нет в копии' : stockFail ? 'не восстановлен' : 'восстановлен')+jline
+    +'Дней выручки: '+applied.length+'\nРасходов: '+r.added+'\nСклад: '+(!stock ? 'нет в копии' : stockFail ? 'не восстановлен' : 'восстановлен')+jline+sline
     +(badDays.length ? '\n\nПропущенные дни: '+badDays.join(', ') : '')
     +(r.rejected ? '\n\nНе записаны расходы ('+r.rejected+'):\n'+r.skipped.join('\n') : ''));
-  $('bbox').hidden = true; $('bgo').hidden = true; fillForm();
+  fillForm();
 }
 
 /*COPY_START*/
@@ -1390,12 +1457,13 @@ function buildCopy(files, journal){   // копия только из файло
   return {text:JSON.stringify({v:2, revenue, stock, expenses, elists, ...(journal ? {journal} : {})}), counts, warns};
 }
 async function readCopy(call){   // все четыре файла свежими с Диска; если за это время что-то изменилось, копию не делаем
-  const files = {}; let journal;
-  try{ const r = await call('/backup', 'GET'); Object.assign(files, r.files); journal = r.journal; }
-  catch(e){ throw new Error(e && e.status===403 ? 'копию может делать только владелец' : 'данные с Диска'); }
+  const files = {};
+  let file;
+  try{ const r = await call('/backup/file', 'GET'); Object.assign(files, r.files); file = r.file; }
+  catch(e){ throw new Error(e && e.status===403 ? 'копию может делать только владелец' : e && e.code==='no_key' ? 'на сервере не задан или неверен DATA_KEY' : 'данные с Диска'); }
   let now; try{ now = (await call('/data/vers', 'GET')).vers; }catch(e){ throw new Error('проверка версий'); }
   if(Object.keys(files).some(f => files[f].ver!==now[f])) throw new Error('данные менялись во время чтения, повторите');
-  return buildCopy(files, journal);
+  return {...buildCopy(files), file};   // file — то, что сохраняется на телефон (уже зашифрован)
 }
 /*COPY_END*/
 let copyText = '', copying = false;
@@ -1403,30 +1471,29 @@ async function makeCopy(){
   if(copying) return false;
   if(updating || !Sk.idle()){ toast('Дождитесь сохранения и обновления данных'); return false; }
   const st = $('bstat'), say = t => { st.hidden = false; st.textContent = t; };
-  copying = true; copyText = ''; $('bdl').hidden = $('bbox').hidden = $('bgo').hidden = true; $('bsave').disabled = $('btxt').disabled = true;
+  copying = true; copyText = ''; $('bdl').hidden = true; $('bsave').disabled = true;
   say('⏳ Готовлю копию: читаю данные с Диска, подождите…');
   try{
-    const c = await readCopy(apiStore.call); copyText = c.text;
+    const c = await readCopy(apiStore.call); copyText = c.file;
     say('✅ Копия готова.\nДней выручки: '+c.counts.days+'\nРасходов: '+c.counts.exp+'\nТоваров: '+c.counts.goods
       +(c.warns.length ? '\n\n⚠️ Эти расходы могут не восстановиться ('+c.warns.length+'):\n'+c.warns.join('\n') : ''));
     $('bdl').hidden = false; return true;
   }catch(e){ say('❌ Копия не создана. Не загрузилось: '+e.message); return false; }
-  finally{ copying = false; $('bsave').disabled = $('btxt').disabled = false; }
+  finally{ copying = false; $('bsave').disabled = false; }
 }
 $('bsave').onclick = makeCopy;
-function showText(){ const b = $('bbox'); b.hidden = false; b.value = copyText; $('bgo').hidden = false; }
 $('bdl').onclick = async () => {
-  const text = copyText, name = 'magazin-' + today() + '.txt';
+  const text = copyText, name = 'magazin-' + today() + '.json';
   try{   // 1) окно «Поделиться» с файлом: можно выбрать «Сохранить в Файлы»
-    const file = new File([text], name, {type:'text/plain'});
+    const file = new File([text], name, {type:'application/json'});
     if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); return; }
   }catch(e){ if(e && e.name==='AbortError') return; }
   try{   // 2) запасной способ: обычная загрузка файла
-    const url = URL.createObjectURL(new Blob([text],{type:'text/plain'})), a = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([text],{type:'application/json'})), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(url), 4000);
-    toast('Если файл не появился, нажмите «Показать копию текстом»');
-  }catch(e){ showText(); toast('Скопируйте текст вручную'); }
+    toast('Если файл не появился, откройте приложение на другом устройстве и сохраните копию там');
+  }catch(e){ toast('Не удалось сохранить файл на этом устройстве'); }
 };
 let armDay = '';
 $('bauto').onclick = async () => {
@@ -1451,10 +1518,34 @@ $('bload').onclick = () => $('bfile').click();
 $('bfile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if(!f) return;
-  try{ const t = await f.text(); await unlogged(() => restoreFrom(t)); }catch(err){ toast('Не удалось прочитать файл'); }
+  try{ await restoreFile(await f.text()); }catch(err){ toast('Не удалось прочитать файл'); }
 };
-$('btxt').onclick = async () => { if($('bbox').hidden){ if(await makeCopy()) showText(); } else { $('bbox').hidden = true; $('bgo').hidden = true; } };
-$('bgo').onclick = () => unlogged(() => restoreFrom($('bbox').value));
+/*FILE_START*/
+async function restoreFile(text){   // новый .json расшифровывает сервер; старый .txt читается здесь
+  if(restoring || copying) return;
+  const st = $('bstat'), say = t => { st.hidden = false; st.textContent = t; };
+  let j; try{ j = JSON.parse(text); }catch(e){}
+  const damaged = '❌ Файл повреждён, изменён или зашифрован другим ключом. Данные не менялись';
+  if(!(j && typeof j==='object' && ('enc' in j || typeof j.data==='string'))){
+    if(!j && /^\uFEFF?\s*\{\s*"enc"/.test(text)){ say(damaged); return; }
+    return unlogged(() => restoreFrom(text, null));
+  }
+  say('⏳ Проверяю файл…');
+  let copy, settings;
+  try{
+    const r = await apiStore.call('/backup/open', 'POST', {data:text});
+    copy = buildCopy(r.files, r.journal).text; settings = r.files['settings.json'].items;
+  }catch(e){
+    say(e && e.code==='bad_backup' ? damaged
+      : e && e.code==='other_shop' ? '❌ Это копия другого магазина. Данные не менялись'
+      : e && e.code==='no_key' ? '❌ На сервере не задан или неверен DATA_KEY. Данные не менялись'
+      : e && e.status===403 ? '❌ Восстанавливать может только владелец'
+      : '❌ Не удалось открыть копию. Данные не менялись');
+    return;
+  }
+  await unlogged(() => restoreFrom(copy, settings));
+}
+/*FILE_END*/
 
 /* ---------- навигация: 4 раздела внизу + меню ☰ страниц раздела ---------- */
 const SECT = {inp:'j',rep:'j',exp:'j',exnew:'j',excard:'j',tab:'t',stk:'s',prod:'s',req:'s',hist:'s',add:'s',prof:'p'};   // страница -> раздел
@@ -1803,7 +1894,8 @@ function updHint(){   // подсказка под суммой: хватает 
 function renderCard(){
   const el = $('excard'), k = EL.k.find(x => x.id===curK);
   if(!k){ el.innerHTML = '<button class="pill" data-x="back">Назад</button><div class="empty">Карточка не найдена</div>'; return; }
-  const own = srcNames().includes(k.s), b = balOf(k.s, k), hist = recsOf(k);
+  const own = srcNames().includes(k.s), b = withPending(() => balOf(k.s, k)), hist = recsOf(k);
+  const queue = OUT.filter(x => !x.err && x.k===k.id && !hist.some(h => h.r[0]===x.id)).map(x => `<div class="row"><div>${dmyOf(x.d)}${x.com ? '<small>'+escH(x.com)+'</small>' : ''}</div><div class="er"><b>−${money(x.a)}</b></div></div>`).join('');
   const wait = PEND && !PEND.done && !PEND.pushed && PEND.s===k.s ? PEND.a : 0, left = r2(b.left - wait);   // ещё не в истории, но уже не свободно
   const rows = hist.map(({r,d}) => `<div class="row"><div>${r[1]}.${d.slice(5,7)}.${d.slice(0,4)}${r[5] ? '<small>'+escH(r[5])+'</small>' : ''}</div><div class="er"><b>−${money(r[2])}</b>${oldForSeller(d.slice(0,7)+'-'+r[1]) ? '' : `<button class="pill" data-x="del" data-v="${escH(r[0])}">${delArmExp===r[0] ? 'Точно?' : 'Удалить'}</button>`}</div></div>`).join('');
   el.innerHTML = `<button class="pill" data-x="back">Назад</button><h2>${escH(k.n)}</h2>`
@@ -1811,7 +1903,7 @@ function renderCard(){
     + pendNote()
     + `<label class="sl">Сумма расхода, ₽<input id="xa" type="number" inputmode="decimal" min="0" placeholder="0" value="${escH(xAmt)}"></label><small class="hint" id="xh" hidden></small>`
     + `<label class="sl">Дата<input type="date" id="xd" value="${xDate}"${myRole==='seller' ? ' min="'+today()+'"' : own || !firstTradeDay() ? '' : ' min="'+firstTradeDay()+'"'} max="${today()}"></label><label class="sl">Комментарий, необязательно<input id="xc" maxlength="100" autocomplete="off" placeholder="Например: за декабрь, чек №15" value="${escH(xCom)}"></label><button class="btn" data-x="spend"${spending ? ' disabled' : ''}>${spending ? 'Списываю…' : 'Списать'}</button>`
-    + `<div class="list"><h3>История · ${hist.length} шт., всего ${money(Math.round(hist.reduce((t,h) => t+h.r[2], 0)*100)/100)}</h3>${rows || '<div class="empty">Пока ничего не списано</div>'}</div>`
+    + `<div class="list"><h3>История · ${hist.length} шт., всего ${money(Math.round(hist.reduce((t,h) => t+h.r[2], 0)*100)/100)}</h3>${queue + rows || '<div class="empty">Пока ничего не списано</div>'}</div>`
     + `<button class="btn ghost" data-x="kd">${delArmExp==='kd' ? 'Точно удалить? Расходы карточки тоже удалятся' : 'Удалить карточку'}</button>`;
   updHint();
 }
@@ -1843,43 +1935,45 @@ const dmyOf = d => d.slice(8)+'.'+d.slice(5,7)+'.'+d.slice(0,4);
 const firstTradeDay = () => Object.keys(data).filter(d => { const e = data[d]; return e && (e.c + e.n + e.q) > 0; }).sort()[0] || '';   // начало торговли: первый день с выручкой
 const UNSENT = new Map();   // расход без подтверждения: что списывали → id
 async function spendOn(tries = 0, form){   // form: то, что уже показано на экране как отправляемое. true = записано
-  if(expBusy) return;
+  const say = m => { if(form && form.bg) form.why = m; else toast(m); }, draw = () => { if(form && form.bg) redrawCard(); else renderCard(); };
+  if(expBusy){ if(form) form.retry = true; return; }
   if(form) form.pushed = false;
   let ver;
   if(useApi){ expBusy = true;
-    try{ ver = await resync(); if(ver===undefined){ ver = await store.ver('expenses.json'); await resync(); } }catch(e){ toast('Нет свежих данных с сервера, расход не списан'); return; }
+    try{ ver = await resync(); if(ver===undefined){ ver = await store.ver('expenses.json'); await resync(); } }catch(e){ if(form) form.retry = true; say('Нет свежих данных с сервера, расход не списан'); return; }
     finally{ expBusy = false; } }
-  if(expFail || !expReady){ toast('Расходы не загрузились, списание отключено'); return; }
-  const k = EL.k.find(x => x.id===(form ? form.k : curK)); if(!k) return;
+  if(expFail || !expReady){ if(form) form.retry = true; say('Расходы не загрузились, списание отключено'); return; }
+  const k = EL.k.find(x => x.id===(form ? form.k : curK)); if(!k){ if(form && form.bg) form.why = 'Карточка удалена.'; return; }
   const D = form ? form.d : xDate;
   const a = r2(parseFloat(form ? form.a : $('xa').value));
-  if(!(a>0) || a>1e9){ toast('Введите сумму больше нуля'); return; }
+  if(!(a>0) || a>1e9){ say('Введите сумму больше нуля'); return; }
   const com = (form ? form.com : $('xc') ? $('xc').value : xCom).trim().replace(/\s+/g,' ').slice(0,100);
   const sig = JSON.stringify([k.id, a, D, com]), was = UNSENT.get(sig);
-  if(was && (EX[D.slice(0,7)] || []).some(r => r[0]===was)){   // до проверки остатка: этот расход уже на сервере
-    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } toast(tries ? 'Списано' : 'Уже списано'); renderCard(); return true; }
+  const sent = (form && form.id) || was;
+  if(sent && (EX[D.slice(0,7)] || []).some(r => r[0]===sent)){   // до проверки остатка: этот расход уже на сервере
+    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } say(tries ? 'Списано' : 'Уже списано'); draw(); return true; }
   const own = srcNames().includes(k.s), bal = balOf(k.s, k);
-  if(D > today()){ toast('Нельзя списать будущей датой'); return; }
-  if(oldForSeller(D)){ toast(OLD_MSG); return; }
+  if(D > today()){ say('Нельзя списать будущей датой'); return; }
+  if(oldForSeller(D)){ say(OLD_MSG); return; }
   const first = own ? '' : firstTradeDay();   // со своим источником начало торговли не связано
-  if(first && D < first){ toast('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
-  if(!own && k.pm!=='all' && (D<bal.lo || D>bal.hi)){ toast(outMsg(k, D)); return; }
-  if(a > bal.left + 1e-9){ toast('Нельзя: можно списать не больше '+money(Math.max(0,bal.left))+(bal.capped ? ' (учтены другие расходы)' : '')); return; }
+  if(first && D < first){ say('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
+  if(!own && k.pm!=='all' && (D<bal.lo || D>bal.hi)){ say(outMsg(k, D)); return; }
+  if(a > bal.left + 1e-9){ say('Нельзя: можно списать не больше '+money(Math.max(0,bal.left))+(bal.capped ? ' (учтены другие расходы)' : '')); return; }
   if(!own && REVCH[k.s] && dataOk && !loadFailed){
     const lim = dateLimit(k, D);
-    if(toC(a) > lim){ toast('На '+dmyOf(D)+' сумма ниже указанной: можно списать не больше '+money(lim/100)); return; }
+    if(toC(a) > lim){ say('На '+dmyOf(D)+' сумма ниже указанной: можно списать не больше '+money(lim/100)); return; }
   }
   let alloc = {};
-  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ toast('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, upTo(hi, D.slice(0,7)), toC(a), cellFree()); if(alloc.x){ toast('Нельзя: по '+mName(D.slice(0,7))+' включительно денег не хватает. Выручка более поздних месяцев не берётся'); return; } }
-  const ym = D.slice(0,7), rec = [was || newId(), D.slice(8), a, k.s, k.n, com, alloc];
+  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ say('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, upTo(hi, D.slice(0,7)), toC(a), cellFree()); if(alloc.x){ say('Нельзя: по '+mName(D.slice(0,7))+' включительно денег не хватает. Выручка более поздних месяцев не берётся'); return; } }
+  const ym = D.slice(0,7), rec = [(form && form.id) || was || newId(), D.slice(8), a, k.s, k.n, com, alloc];
   expBusy = true;
   try{
     (EX[ym] = EX[ym] || []).push(rec);
-    if(useApi) UNSENT.set(sig, rec[0]);
-    if(form){ form.pushed = true; renderCard(); }
+    if(useApi && !(form && form.id)) UNSENT.set(sig, rec[0]);
+    if(form){ form.pushed = true; draw(); }
     try{ await saveEx(ym, ver); }
-    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1, form); } toast(why(err)); renderCard(); return; }
-    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } delArmExp = ''; toast(form ? 'Сохранено' : 'Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); renderCard(); return true;
+    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(form && (err.later || err.net || err.busy || err.stale || err.status>=500 || err.status===429)) form.retry = true; if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1, form); } say(why(err)); draw(); return; }
+    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } delArmExp = ''; say(form ? 'Сохранено' : 'Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); draw(); return true;
   } finally { expBusy = false; }
 }
 /*TAP_START*/
@@ -1894,12 +1988,47 @@ async function spendTap(form){   // пока идёт списание, кноп
 /*NOW_START*/
 let PEND = null;   // расход на экране: отправляется (жёлтый) или подтверждён (зелёный)
 /* Показываем расход сразу, проверяем по свежим данным и отправляем следом. Пока идёт отправка, кнопка занята: эти деньги второй раз не потратить. */
+/* Данные под рукой: списываем сразу в память Telegram, на Диск уходит следом со свежей проверкой. Иначе: жёлтый, читаем, потом списываем. */
+var OUT = [], outBusy = false, outLoaded = false;
+const redrawCard = () => { const el = $('excard'); if(!(el.contains && el.contains(document.activeElement))) renderCard(); };
+function withPending(fn){   // посчитать так, будто неотправленные расходы уже записаны
+  const add = [];
+  for(const x of OUT){ const ym = x.d.slice(0,7); if(x.err || (EX[ym]||[]).some(r => r[0]===x.id)) continue;
+    const r = [x.id, x.d.slice(8), x.a, x.s, '', x.com]; (EX[ym] = EX[ym] || []).push(r); add.push([ym,r]); }
+  try{ return fn(); } finally{ for(const [ym,r] of add) EX[ym] = EX[ym].filter(y => y!==r); }
+}
+const canNow = (k, a, d) => withPending(() => {
+  const own = srcNames().includes(k.s), b = balOf(k.s, k);
+  if(d > today() || oldForSeller(d) || a > b.left + 1e-9) return false;
+  if(own) return true;
+  const first = firstTradeDay();
+  if((first && d < first) || (k.pm!=='all' && (d<b.lo || d>b.hi))) return false;
+  if(!REVCH[k.s]) return true;
+  if(toC(a) > dateLimit(k, d)) return false;
+  const [lo,hi] = perRange(k); return !allocate(k.s, lo, upTo(hi, d.slice(0,7)), toC(a), cellFree()).x;
+});
 async function spendNow(){
-  if(spending || expBusy) return;
-  if(useApi && link!=='ok'){ toast('Нет сети, попробуйте позже'); return; }   // без связи не принимаем и не откладываем
-  const k = EL.k.find(x => x.id===curK), a = r2(parseFloat($('xa').value));
+  if(spending) return;
+  if(useApi && link!=='ok'){ toast('Нет сети, попробуйте позже'); return; }   // без связи не принимаем
+  const k = EL.k.find(x => x.id===curK), a = r2(parseFloat($('xa').value)), com = $('xc') ? $('xc').value : xCom;
+  if(useApi){   // проверяем связь сейчас, а не по последнему опросу; поля не трогаем
+    const paint = (off, t) => { const b = $('excard').querySelector('[data-x="spend"]'); if(b){ b.disabled = off; b.textContent = t; } };
+    let up = false; spending = true; paint(true, 'Проверяем…');
+    try{ await apiStore.ping(); up = true; }catch(e){} finally{ spending = false; paint(false, 'Списать'); }
+    if(!up){ toast('Нет сети, попробуйте позже'); return; }
+    if(!k || curK!==k.id) return;   // пока проверяли, открыли другую карточку
+  }
+  if(useApi && k && a>0 && a<=1e9 && outBox.ok() && expReady && !expFail && dataOk && !loadFailed && canNow(k, a, xDate)){
+    const x = {id:newId(), k:k.id, s:k.s, a, d:xDate, com:com.trim().replace(/\s+/g,' ').slice(0,100), bg:true};
+    spending = true;   // пока пишем в память Telegram, второе нажатие не принимаем
+    try{ await outBox.save(x); OUT.push(x); xAmt = ''; xCom = ''; }
+    catch(e){ toast('Не удалось сохранить на телефоне, повторите'); return; }
+    finally{ spending = false; }
+    toast('Отправляем…'); renderCard(); outRun(); return;
+  }
+  if(expBusy) return;
   if(!useApi || !k || !expReady || expFail || !(a>0) || a > balOf(k.s, k).left + 1e-9) return spendTap();   // причину отказа покажет обычный путь
-  const form = {k:k.id, s:k.s, a, d:xDate, com:($('xc') ? $('xc').value : xCom)};
+  const form = {k:k.id, s:k.s, a, d:xDate, com};
   PEND = form; xAmt = ''; xCom = '';
   const run = spendTap(form); renderCard();
   let ok = false;
@@ -1910,6 +2039,24 @@ async function spendNow(){
     else { PEND = null; if(curK===form.k){ xAmt = String(form.a); xCom = form.com; } }
     renderCard();
   }
+}
+async function outRun(){   // по одному: свежие данные с Диска, проверка, запись. Повтор не даёт дубля: id расхода тот же
+  if(outBusy || link!=='ok' || (typeof updating!=='undefined' && (updating || refreshing))) return;   // пока на экране копия, ждём свежие данные
+  outBusy = true;
+  try{
+    for(let x; (x = OUT.find(y => !y.err)) && !expBusy && !spending; ){
+      x.retry = false; x.why = '';
+      let ok = false; try{ ok = await spendOn(0, x); }catch(e){ x.retry = true; }
+      if(ok){ await outBox.drop(x); OUT = OUT.filter(y => y!==x); }
+      else if(x.retry || !x.why) break;   // связь или Диск: попробуем позже
+      else { x.err = x.why; await outBox.save(x).catch(()=>{}); }   // отказ: не записываем и сообщаем
+      redrawCard(); outAlert(); store.repaint();
+    }
+  } catch(e){} finally{ outBusy = false; }
+}
+async function outTick(){
+  if(!outLoaded){ if(!outBox.ok()) return; try{ const old = await outBox.load(); OUT = old.filter(x => !OUT.some(y => y.id===x.id)).concat(OUT); outLoaded = true; outAlert(); }catch(e){ return; } }
+  await outRun();
 }
 const pendNote = () => !PEND || PEND.k!==curK ? '' : `<div id="xps" style="margin:8px 0;font-weight:600;color:${PEND.done ? '#22c55e' : '#eab308'}">● ${PEND.done ? 'Сохранено' : (apiStore.checking ? 'Проверяем…' : 'Отправляем…')+' '+money(PEND.a)}</div>`;
 /*NOW_END*/
@@ -2032,9 +2179,9 @@ async function mergeExp(j){   // из копии: расходы, карточк
   for(const ym of ensureAlloc()) months.add(ym);
   const saved = new Set(), savedCards = []; let listsSaved = false;
   try{
-    for(const ym of months){ await saveEx(ym); saved.add(ym); }
+    if(ownAdded){ await saveLists(); listsSaved = true; }   // источники и карточки раньше расходов: при обрыве карточка не создастся заново с чужим периодом
     for(const k of fresh){ await saveCard(k); savedCards.push(k); }
-    if(ownAdded){ await saveLists(); listsSaved = true; }
+    for(const ym of months){ await saveEx(ym); saved.add(ym); }
   }catch(e){   // сбой записи: память и хранилище возвращаем к состоянию до импорта (месяц, на котором упали, saveEx уже откатил сам)
     for(const m in EX) if(!(m in snapEx)) delete EX[m];
     for(const m in snapEx) EX[m] = snapEx[m];
@@ -2087,7 +2234,7 @@ const note = t => { copyNote = t; showWarn(); };
 for(const id of ['c','n','q']) $(id).addEventListener('input', () => typed = true);
 document.addEventListener('click', e => {   // пока на экране копия: можно только смотреть и вносить выручку
   if(!updating) return;
-  const t = e.target.closest('#save,#del,#bgo,#qrbtn,#esbtn,[data-x],[data-s]'); if(!t) return;
+  const t = e.target.closest('#save,#del,#qrbtn,#esbtn,[data-x],[data-s]'); if(!t) return;
   if(t.id==='save'){ const o = data[date]; if(date.slice(0,7)>=firstMonth() && !(o && ['c','n','q'].some(x => !$(x).closest('[hidden]') && +$(x).value<o[x]))){ typed = false; return; } }
   else if(t.dataset.x && !['del','spend','kd','create','osd'].includes(t.dataset.x)) return;
   else if(t.dataset.s && !['mv','count','save','del','dcat','cat','ren'].includes(t.dataset.s)) return;
@@ -2107,8 +2254,9 @@ if(cache) opened.then(c => {
   if(!c) return;
   const run = async () => {
     note('Обновляется… Показана сохранённая копия. Можно вносить выручку.');
-    try{ await cache.refresh(c, redraw); note(''); }
+    try{ refreshing = true; await cache.refresh(c, redraw); refreshing = false; note(''); outTick(); }
     catch(e){
+      refreshing = false;
       if(e.gone || e.status===401 || e.status===403){ await cache.wipe(); location.reload(); return; }
       updating = true; note('Нет связи с сервером. Показана копия, пробуем снова…'); setTimeout(run, 10000);
     }
