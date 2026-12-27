@@ -521,13 +521,14 @@ function versioned(call){   // call(path, method, body) → ответ серв�
   /* Ответ на запись потерялся: дошла ли она, неизвестно. Ждём связь и только ПРОВЕРЯЕМ файл: повторно ничего не отправляем. */
   const diff = (want, have) => Object.entries(want).filter(([k,v]) => (v===null ? undefined : v)!==have[k]);
   const final = (msg, more) => Object.assign(new Error(msg), {final:true}, more);
-  async function tx(file, build){
+  async function tx(file, build, ready){   // ready: файл, прочитанный только что; тогда не проверяем сервер и не читаем заново
     let sent = null, checking = false; st.active++;   // sent: что и поверх какой версии отправили
     try{
       for(let i=0; i<5; ){
         try{
-          await st.before();   // сервер не ответил за 5 секунд: ничего не отправляем
-          const snap = await readFile(file);
+          const got = ready && st.clock()!==undefined ? ready : null; ready = null;
+          if(!got) await st.before();   // сервер не ответил за 5 секунд: ничего не отправляем
+          const snap = got || await readFile(file);
           if(sent){
             if(!diff(sent.items, snap.items).length) return;
             if(snap.ver===sent.ver && sent.until!==undefined && st.clock()<=sent.until){ await new Promise(ok => setTimeout(ok, st.wait)); continue; }   // срок не вышел: запрос ещё может дойти
@@ -560,7 +561,7 @@ function versioned(call){   // call(path, method, body) → ответ серв�
     set: put, del: k => put(k, undefined),
     saveRows: (file, keyAt, rx, before, after, byId, ver) => tx(file, (items, v) => {
       if(ver!==undefined && v!==ver) throw Object.assign(new Error('Данные изменились'), {stale:true});
-      return rowsChange(items, keyAt, rx, before, after, byId); })
+      return rowsChange(items, keyAt, rx, before, after, byId); }, st.ready && ver!==undefined && st.ready.ver===ver ? st.ready : null)
   });
 }
 function rowsChange(items, keyAt, rx, before, after, byId, replay){
@@ -755,6 +756,7 @@ function queued(api, call, cs, show){
 /*QUEUE_END*/
 function showSync(x){
   const el = $('sync'); if(!el) return; el.hidden = false;
+  const p = $('xps'); if(p && typeof PEND!=='undefined' && PEND && !PEND.done) p.textContent = '● '+(apiStore.checking ? 'Проверяем…' : 'Отправляем…')+' '+money(PEND.a);
   try{ x.n ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation(); }catch(e){}   // пока жёлтый, Telegram переспросит перед закрытием
   const [c,t] = apiStore.checking ? [link==='ok' ? '#eab308' : '#ef4444', 'Проверяем…'] : link!=='ok' ? ['#ef4444', LINK_MSG[link]] : x.n ? ['#eab308', x.old ? 'Досылаем старые записи… ('+x.old+')' : 'Сохраняем… ('+x.n+')'] : x.shop ? ['#22c55e','Данные на диске'] : ['#8b93a3','Нет связи с сервером'];
   el.innerHTML = '<span style="color:'+c+'">●</span> '+t + (x.stuck ? '<br>Одно изменение нельзя отправить (конфликт или нет прав). <button id="qdrop">Отменить моё изменение</button>' : '');
@@ -944,6 +946,7 @@ async function resync(){   // только сервер: перечитать в
   };
   if(snap) await cache.use(Object.assign({}, ...snap.map(x => x.items)), read); else await read();
   if(loadFailed || expFail) throw new Error('reload');
+  if(snap) apiStore.ready = snap[1];
   return snap ? snap[1].ver : undefined;
 }
 /*RESYNC_END*/
@@ -1801,9 +1804,11 @@ function renderCard(){
   const el = $('excard'), k = EL.k.find(x => x.id===curK);
   if(!k){ el.innerHTML = '<button class="pill" data-x="back">Назад</button><div class="empty">Карточка не найдена</div>'; return; }
   const own = srcNames().includes(k.s), b = balOf(k.s, k), hist = recsOf(k);
+  const wait = PEND && !PEND.done && !PEND.pushed && PEND.s===k.s ? PEND.a : 0, left = r2(b.left - wait);   // ещё не в истории, но уже не свободно
   const rows = hist.map(({r,d}) => `<div class="row"><div>${r[1]}.${d.slice(5,7)}.${d.slice(0,4)}${r[5] ? '<small>'+escH(r[5])+'</small>' : ''}</div><div class="er"><b>−${money(r[2])}</b>${oldForSeller(d.slice(0,7)+'-'+r[1]) ? '' : `<button class="pill" data-x="del" data-v="${escH(r[0])}">${delArmExp===r[0] ? 'Точно?' : 'Удалить'}</button>`}</div></div>`).join('');
   el.innerHTML = `<button class="pill" data-x="back">Назад</button><h2>${escH(k.n)}</h2>`
-    + `<div class="panel big"><small>Осталось · ${escH(k.s)} · ${own ? 'свой источник' : perText(k)}</small><b class="${b.left>0 ? '' : 'low'}">${money(b.left)}</b><small>${own ? 'было' : 'выручка'} ${money(b.income)} − расходы ${money(b.spent)}${capNote(b)}</small></div>`
+    + `<div class="panel big"><small>Осталось · ${escH(k.s)} · ${own ? 'свой источник' : perText(k)}</small><b class="${left>0 ? '' : 'low'}">${money(left)}</b><small>${own ? 'было' : 'выручка'} ${money(b.income)} − расходы ${money(b.spent)}${capNote(b)}</small></div>`
+    + pendNote()
     + `<label class="sl">Сумма расхода, ₽<input id="xa" type="number" inputmode="decimal" min="0" placeholder="0" value="${escH(xAmt)}"></label><small class="hint" id="xh" hidden></small>`
     + `<label class="sl">Дата<input type="date" id="xd" value="${xDate}"${myRole==='seller' ? ' min="'+today()+'"' : own || !firstTradeDay() ? '' : ' min="'+firstTradeDay()+'"'} max="${today()}"></label><label class="sl">Комментарий, необязательно<input id="xc" maxlength="100" autocomplete="off" placeholder="Например: за декабрь, чек №15" value="${escH(xCom)}"></label><button class="btn" data-x="spend"${spending ? ' disabled' : ''}>${spending ? 'Списываю…' : 'Списать'}</button>`
     + `<div class="list"><h3>История · ${hist.length} шт., всего ${money(Math.round(hist.reduce((t,h) => t+h.r[2], 0)*100)/100)}</h3>${rows || '<div class="empty">Пока ничего не списано</div>'}</div>`
@@ -1837,52 +1842,77 @@ const outMsg = (k, d) => 'Дата '+dmyOf(d)+' не входит в перио�
 const dmyOf = d => d.slice(8)+'.'+d.slice(5,7)+'.'+d.slice(0,4);
 const firstTradeDay = () => Object.keys(data).filter(d => { const e = data[d]; return e && (e.c + e.n + e.q) > 0; }).sort()[0] || '';   // начало торговли: первый день с выручкой
 const UNSENT = new Map();   // расход без подтверждения: что списывали → id
-async function spendOn(tries = 0){
+async function spendOn(tries = 0, form){   // form: то, что уже показано на экране как отправляемое. true = записано
   if(expBusy) return;
+  if(form) form.pushed = false;
   let ver;
   if(useApi){ expBusy = true;
     try{ ver = await resync(); if(ver===undefined){ ver = await store.ver('expenses.json'); await resync(); } }catch(e){ toast('Нет свежих данных с сервера, расход не списан'); return; }
     finally{ expBusy = false; } }
   if(expFail || !expReady){ toast('Расходы не загрузились, списание отключено'); return; }
-  const k = EL.k.find(x => x.id===curK); if(!k) return;
-  const a = r2(parseFloat($('xa').value));
+  const k = EL.k.find(x => x.id===(form ? form.k : curK)); if(!k) return;
+  const D = form ? form.d : xDate;
+  const a = r2(parseFloat(form ? form.a : $('xa').value));
   if(!(a>0) || a>1e9){ toast('Введите сумму больше нуля'); return; }
-  const com = ($('xc') ? $('xc').value : xCom).trim().replace(/\s+/g,' ').slice(0,100);
-  const sig = JSON.stringify([k.id, a, xDate, com]), was = UNSENT.get(sig);
-  if(was && (EX[xDate.slice(0,7)] || []).some(r => r[0]===was)){   // до проверки остатка: этот расход уже на сервере
-    UNSENT.delete(sig); xAmt = ''; xCom = ''; toast(tries ? 'Списано' : 'Уже списано'); renderCard(); return; }
+  const com = (form ? form.com : $('xc') ? $('xc').value : xCom).trim().replace(/\s+/g,' ').slice(0,100);
+  const sig = JSON.stringify([k.id, a, D, com]), was = UNSENT.get(sig);
+  if(was && (EX[D.slice(0,7)] || []).some(r => r[0]===was)){   // до проверки остатка: этот расход уже на сервере
+    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } toast(tries ? 'Списано' : 'Уже списано'); renderCard(); return true; }
   const own = srcNames().includes(k.s), bal = balOf(k.s, k);
-  if(xDate > today()){ toast('Нельзя списать будущей датой'); return; }
-  if(oldForSeller(xDate)){ toast(OLD_MSG); return; }
+  if(D > today()){ toast('Нельзя списать будущей датой'); return; }
+  if(oldForSeller(D)){ toast(OLD_MSG); return; }
   const first = own ? '' : firstTradeDay();   // со своим источником начало торговли не связано
-  if(first && xDate < first){ toast('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
-  if(!own && k.pm!=='all' && (xDate<bal.lo || xDate>bal.hi)){ toast(outMsg(k, xDate)); return; }
+  if(first && D < first){ toast('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
+  if(!own && k.pm!=='all' && (D<bal.lo || D>bal.hi)){ toast(outMsg(k, D)); return; }
   if(a > bal.left + 1e-9){ toast('Нельзя: можно списать не больше '+money(Math.max(0,bal.left))+(bal.capped ? ' (учтены другие расходы)' : '')); return; }
   if(!own && REVCH[k.s] && dataOk && !loadFailed){
-    const lim = dateLimit(k, xDate);
-    if(toC(a) > lim){ toast('На '+dmyOf(xDate)+' сумма ниже указанной: можно списать не больше '+money(lim/100)); return; }
+    const lim = dateLimit(k, D);
+    if(toC(a) > lim){ toast('На '+dmyOf(D)+' сумма ниже указанной: можно списать не больше '+money(lim/100)); return; }
   }
   let alloc = {};
-  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ toast('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, upTo(hi, xDate.slice(0,7)), toC(a), cellFree()); if(alloc.x){ toast('Нельзя: по '+mName(xDate.slice(0,7))+' включительно денег не хватает. Выручка более поздних месяцев не берётся'); return; } }
-  const ym = xDate.slice(0,7), rec = [was || newId(), xDate.slice(8), a, k.s, k.n, com, alloc];
+  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ toast('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, upTo(hi, D.slice(0,7)), toC(a), cellFree()); if(alloc.x){ toast('Нельзя: по '+mName(D.slice(0,7))+' включительно денег не хватает. Выручка более поздних месяцев не берётся'); return; } }
+  const ym = D.slice(0,7), rec = [was || newId(), D.slice(8), a, k.s, k.n, com, alloc];
   expBusy = true;
   try{
     (EX[ym] = EX[ym] || []).push(rec);
     if(useApi) UNSENT.set(sig, rec[0]);
+    if(form){ form.pushed = true; renderCard(); }
     try{ await saveEx(ym, ver); }
-    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1); } toast(why(err)); renderCard(); return; }
-    UNSENT.delete(sig); xAmt = ''; xCom = ''; delArmExp = ''; toast('Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); renderCard();
+    catch(err){ EX[ym] = EX[ym].filter(r => r!==rec); if(err.stale && tries<3){ expBusy = false; return spendOn(tries+1, form); } toast(why(err)); renderCard(); return; }
+    UNSENT.delete(sig); if(!form){ xAmt = ''; xCom = ''; } delArmExp = ''; toast(form ? 'Сохранено' : 'Списано'); tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); renderCard(); return true;
   } finally { expBusy = false; }
 }
 /*TAP_START*/
 let spending = false;
-async function spendTap(){   // пока идёт списание, кнопка занята и повторное нажатие не принимается
+async function spendTap(form){   // пока идёт списание, кнопка занята и повторное нажатие не принимается
   if(spending) return;
   const paint = () => { const b = $('excard').querySelector('[data-x="spend"]'); if(b){ b.disabled = spending; b.textContent = spending ? 'Списываю…' : 'Списать'; } };
   spending = true; paint();
-  try{ await spendOn(); } finally{ spending = false; paint(); }
+  try{ return await spendOn(0, form); } finally{ spending = false; paint(); }
 }
 /*TAP_END*/
+/*NOW_START*/
+let PEND = null;   // расход на экране: отправляется (жёлтый) или подтверждён (зелёный)
+/* Показываем расход сразу, проверяем по свежим данным и отправляем следом. Пока идёт отправка, кнопка занята: эти деньги второй раз не потратить. */
+async function spendNow(){
+  if(spending || expBusy) return;
+  if(useApi && link!=='ok'){ toast('Нет сети, попробуйте позже'); return; }   // без связи не принимаем и не откладываем
+  const k = EL.k.find(x => x.id===curK), a = r2(parseFloat($('xa').value));
+  if(!useApi || !k || !expReady || expFail || !(a>0) || a > balOf(k.s, k).left + 1e-9) return spendTap();   // причину отказа покажет обычный путь
+  const form = {k:k.id, s:k.s, a, d:xDate, com:($('xc') ? $('xc').value : xCom)};
+  PEND = form; xAmt = ''; xCom = '';
+  const run = spendTap(form); renderCard();
+  let ok = false;
+  try{ ok = await run; }
+  catch(e){ toast(why(e)); }
+  finally{
+    if(ok){ form.done = true; setTimeout(() => { if(PEND===form){ PEND = null; const el = $('xps'); if(el) el.remove(); } }, 4000); }
+    else { PEND = null; if(curK===form.k){ xAmt = String(form.a); xCom = form.com; } }
+    renderCard();
+  }
+}
+const pendNote = () => !PEND || PEND.k!==curK ? '' : `<div id="xps" style="margin:8px 0;font-weight:600;color:${PEND.done ? '#22c55e' : '#eab308'}">● ${PEND.done ? 'Сохранено' : (apiStore.checking ? 'Проверяем…' : 'Отправляем…')+' '+money(PEND.a)}</div>`;
+/*NOW_END*/
 async function onX(e){
   const b = e.target.closest('[data-x]'); if(!b) return;
   const x = b.dataset.x, v = b.dataset.v, i = +b.dataset.i;
@@ -1893,7 +1923,7 @@ async function onX(e){
   if(x==='own'){ syncNew(); nf.own = true; renderNew(); return; }
   if(x==='per'){ syncNew(); nf.pm = v; renderNew(); return; }
   if(x==='create'){ await createCard(); return; }
-  if(x==='spend'){ await spendTap(); return; }
+  if(x==='spend'){ await spendNow(); return; }
   if(x==='osd'){
     syncNew(); const nm = nf.s;
     if(EL.k.some(k => k.s===nm)){ toast('Источник используется в карточках: сначала удалите их'); return; }
