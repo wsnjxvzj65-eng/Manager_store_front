@@ -74,6 +74,7 @@ h2{font-size:22px;font-weight:600;margin:6px 2px 12px}
 .stack{width:100%;display:flex;flex-direction:column;border-radius:10px 10px 4px 4px;overflow:hidden;min-height:3px}
 .col small{color:var(--hint);font-size:11px;display:block;margin-top:5px}
 .list{background:var(--panel);border-radius:22px;padding:16px 16px 4px}
+.list.bal{margin:2px 0 12px}.bal .row{gap:10px}.bal .row b{white-space:nowrap}   /* остаток в отчёте: не слипается с блоками вокруг */
 .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
 .row small{color:var(--hint);display:block;font-size:13px}
 .empty{color:var(--hint);text-align:center;padding:40px 10px}
@@ -1234,10 +1235,10 @@ function balance(prefix, revenue, rows){   // prefix: 'ГГГГ-ММ-ДД' ил�
 /*BAL_END*/
 function balHtml(){
   if(!sumOn) return '';
-  if(!expReady || expFail || loadFailed) return '<div class="list"><h3>Расходы и остаток</h3><div class="empty">'+(expFail || loadFailed ? 'Данные не загрузились' : 'Загрузка…')+'</div></div>';
+  if(!expReady || expFail || loadFailed) return '<div class="list bal"><h3>Расходы и остаток</h3><div class="empty">'+(expFail || loadFailed ? 'Данные не загрузились' : 'Загрузка…')+'</div></div>';
   const d = period==='day' && /^\d{4}-\d\d-\d\d$/.test(repSel) ? repSel : today(), m = period==='month' ? selKey() : d.slice(0,7);
   const row = (title, p) => { const b = balance(p, data, EX); return `<div class="row"><div>${title}<small>выручка ${money(b.rev)} − расходы ${money(b.exp)}</small></div><b>${money(b.left)}</b></div>`; };
-  return '<div class="list"><h3>Расходы и остаток</h3>' + row('День, '+nice(d), d) + row(new Date(m+'-01T12:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}), m) + '</div>';
+  return '<div class="list bal"><h3>Расходы и остаток</h3>' + row('День, '+nice(d), d) + row(new Date(m+'-01T12:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}), m) + '</div>';
 }
 function renderReport(){
   $('fbtn').classList.toggle('on', repFilter);
@@ -1667,6 +1668,7 @@ function allocate(src, lo, hi, amtC, free){   // берёт деньги из с
   if(need>0) out.x = need;   // не хватило денег (только для старых записей): долг
   return out;
 }
+const upTo = (hi, ym) => hi < ym+'-31' ? hi : ym+'-31';   // расход не берёт выручку из месяцев позже своей даты
 function ensureAlloc(){   // старым расходам без раскладки один раз проставляем её по порядку дат
   const todo = []; for(const ym in EX) for(const r of EX[ym]) if(!r[6]) todo.push([ym,r]);
   if(!todo.length) return [];
@@ -1677,7 +1679,7 @@ function ensureAlloc(){   // старым расходам без расклад
     const k = EL.k.find(c => c.n===r[4] && c.s===sn), d = ym+'-'+r[1];
     let [lo,hi] = k ? perRange(k) : ['0000-00-00','9999-99-99'];
     if(d<lo || d>hi){ lo = ym+'-01'; hi = ym+'-31'; }
-    r[6] = allocate(sn, lo, hi, toC(r[2]), fr); }
+    r[6] = allocate(sn, lo, upTo(hi, ym), toC(r[2]), fr); }
   return [...months];
 }
 function balOf(name, p){
@@ -1702,7 +1704,8 @@ function ensureCards(def){   // карточки для расходов, у к�
   const made = [];
   for(const ym in EX) for(const r of EX[ym]){
     const s = nrm(r[3]);
-    if(EL.k.length<100 && !EL.k.some(k => k.n===r[4] && k.s===s)){ const k = {id:newId(), n:r[4], s, pm:def.pm, pf:def.pf, pt:def.pt}; EL.k.push(k); made.push(k); }
+    if(EL.k.length<100 && !EL.k.some(k => k.n===r[4] && k.s===s)){ const ms = def ? null : Object.keys(EX).filter(m => EX[m].some(x => x[4]===r[4] && nrm(x[3])===s)).sort();   // без def (копия): месяцы расходов карточки
+      const k = {id:newId(), n:r[4], s, ...(def || {pm:'range', pf:ms[0], pt:ms[ms.length-1]})}; EL.k.push(k); made.push(k); }
   }
   return made;
 }
@@ -1825,7 +1828,8 @@ async function createCard(){
 function updHint(){   // подсказка под суммой: хватает ли денег в источнике
   const h = $('xh'), k = EL.k.find(x => x.id===curK); if(!h || !k) return;
   const a = r2(parseFloat($('xa').value)), b = balOf(k.s, k), lim = (!srcNames().includes(k.s) && REVCH[k.s] && dataOk) ? dateLimit(k, xDate) : Infinity;
-  if(a>0 && a>b.left+1e-9){ h.textContent = 'Больше остатка: можно списать не больше '+money(Math.max(0,b.left))+capNote(b); h.className = 'hint low'; h.hidden = false; }
+  if(!b.own && k.pm!=='all' && (xDate<b.lo || xDate>b.hi)){ h.textContent = outMsg(k, xDate); h.className = 'hint low'; h.hidden = false; }
+  else if(a>0 && a>b.left+1e-9){ h.textContent = 'Больше остатка: можно списать не больше '+money(Math.max(0,b.left))+capNote(b); h.className = 'hint low'; h.hidden = false; }
   else if(a>0 && toC(a) > lim){ h.textContent = 'На '+dmyOf(xDate)+' сумма ниже указанной: можно списать не больше '+money(lim/100); h.className = 'hint low'; h.hidden = false; }
   else if(a>0){ h.textContent = 'После расхода останется '+money(Math.round((b.left-a)*100)/100); h.className = 'hint'; h.hidden = false; }
   else { h.textContent = ''; h.hidden = true; }
@@ -1856,6 +1860,7 @@ function dateLimit(k, D){
   for(const T of [...dates].sort()){ while(i<ev.length && ev[i][0]<=T) run += ev[i++][2]; best = Math.min(best, run); }
   return Math.max(0, best);
 }
+const outMsg = (k, d) => 'Дата '+dmyOf(d)+' не входит в период карточки ('+perText(k)+'). Расход не списан: выберите дату из этого периода';
 const dmyOf = d => d.slice(8)+'.'+d.slice(5,7)+'.'+d.slice(0,4);
 const firstTradeDay = () => Object.keys(data).filter(d => { const e = data[d]; return e && (e.c + e.n + e.q) > 0; }).sort()[0] || '';   // начало торговли: первый день с выручкой
 const UNSENT = new Map();   // расход без подтверждения: что списывали → id
@@ -1878,14 +1883,14 @@ async function spendOn(tries = 0){
   if(oldForSeller(xDate)){ toast(OLD_MSG); return; }
   const first = own ? '' : firstTradeDay();   // со своим источником начало торговли не связано
   if(first && xDate < first){ toast('Нельзя списать раньше начала торговли ('+first.slice(8)+'.'+first.slice(5,7)+'.'+first.slice(0,4)+')'); return; }
-  if(!own && k.pm!=='all' && (xDate<bal.lo || xDate>bal.hi)){ toast('Дата вне периода карточки ('+perText(k)+'). Поменяйте дату'); return; }
+  if(!own && k.pm!=='all' && (xDate<bal.lo || xDate>bal.hi)){ toast(outMsg(k, xDate)); return; }
   if(a > bal.left + 1e-9){ toast('Нельзя: можно списать не больше '+money(Math.max(0,bal.left))+(bal.capped ? ' (учтены другие расходы)' : '')); return; }
   if(!own && REVCH[k.s] && dataOk && !loadFailed){
     const lim = dateLimit(k, xDate);
     if(toC(a) > lim){ toast('На '+dmyOf(xDate)+' сумма ниже указанной: можно списать не больше '+money(lim/100)); return; }
   }
   let alloc = {};
-  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ toast('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, hi, toC(a), cellFree()); if(alloc.x){ toast('Нельзя: денег в источнике не хватает'); return; } }
+  if(!own && REVCH[k.s]){ if(!dataOk || loadFailed){ toast('Выручка не загрузилась, списание отключено'); return; } const [lo,hi] = perRange(k); alloc = allocate(k.s, lo, upTo(hi, xDate.slice(0,7)), toC(a), cellFree()); if(alloc.x){ toast('Нельзя: по '+mName(xDate.slice(0,7))+' включительно денег не хватает. Выручка более поздних месяцев не берётся'); return; } }
   const ym = xDate.slice(0,7), rec = [was || newId(), xDate.slice(8), a, k.s, k.n, com, alloc];
   expBusy = true;
   try{
@@ -1990,7 +1995,8 @@ async function mergeExp(j){   // из копии: расходы, карточк
     if(!/^\d{4}-\d{2}$/.test(ym) || !(+ym.slice(5)>=1 && +ym.slice(5)<=12) || !Array.isArray(ex[ym])){ no(ym, null, 'повреждённый месяц'); continue; }
     for(const r of ex[ym]) queue.push([ym, r]);
   }
-  queue.sort((a,b) => clean(a[1])-clean(b[1]));
+  const when = ([ym,r]) => ym+'-'+(Array.isArray(r) ? r[1] : '');
+  queue.sort((a,b) => clean(a[1])-clean(b[1]) || when(a).localeCompare(when(b)));
   {
     for(const [ym,r] of queue){
       if(!Array.isArray(r) || r.length<5){ no(ym, null, 'повреждённая запись'); continue; }
@@ -2011,7 +2017,7 @@ async function mergeExp(j){   // из копии: расходы, карточк
       if(!own && !al){   // раскладки нет или она с долгом/неверная: считаем сами, по одной записи; если денег не хватает, запись не добавляем (долг из импорта не допускаем)
         const kc = EL.k.find(c => c.n===cat.slice(0,30) && c.s===sn), d = ym+'-'+String(dd); let [lo,hi] = kc ? perRange(kc) : ['0000-00-00','9999-99-99'];
         if(d<lo || d>hi){ lo = ym+'-01'; hi = ym+'-31'; }
-        const trial = JSON.parse(JSON.stringify(fr)), got = allocate(sn, lo, hi, toC(a2), trial);
+        const trial = JSON.parse(JSON.stringify(fr)), got = allocate(sn, lo, upTo(hi, ym), toC(a2), trial);
         if(got.x){ no(ym, r, 'не хватает выручки'); continue; }
         fr = trial; al = got;
       }
@@ -2019,7 +2025,7 @@ async function mergeExp(j){   // из копии: расходы, карточк
       have.push(rec); allIds.add(id); newRecs.push([ym, rec]); added++; months.add(ym);
     }
   }
-  fresh.push(...ensureCards({pm:'month', pf:cm(), pt:cm()}));   // расходы без карточки (старые копии)
+  fresh.push(...ensureCards(null));   // расходы без карточки (старые копии)
   for(const ym of ensureAlloc()) months.add(ym);
   const saved = new Set(), savedCards = []; let listsSaved = false;
   try{
